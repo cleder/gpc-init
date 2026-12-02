@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.9.1]
+
 ### Enhancements
 
 - The `mutmut-kill-survivors` workflow writes tests that carry their reason: each test gets a docstring with the business rule the mutation breaks (and its ticket or ADR when there is one), and the Write prompt now forbids patching out the function under test, asserting on log or message text, comparing default values and hard-coded ids.
