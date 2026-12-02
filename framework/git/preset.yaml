@@ -1,7 +1,7 @@
 ---
 repos:
   - repo: https://github.com/commit-check/commit-check
-    rev: v2.23.0
+    rev: v2.25.0
     hooks:
       - id: check-message
         args:
@@ -19,7 +19,7 @@ repos:
       - id: check-no-force-push
         description: "prevents force pushes to remote branches"
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.19.4
+    rev: v4.20.1
     hooks:
       - id: commitizen
         stages: [commit-msg]
@@ -45,7 +45,7 @@ repos:
         category: experimental
         description: "Reject AI attribution and hidden characters in staged changes."
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.32.0
+    rev: v1.33.1
     hooks:
       - id: zizmor
         description: "Find security issues in GitHub Actions CI/CD setups"
@@ -55,7 +55,7 @@ repos:
       - id: actionlint
         description: "Runs actionlint to lint GitHub Actions workflow files"
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.39.0
+    rev: 0.40.0
     hooks:
       - id: check-azure-pipelines
         description: "Validate Azure Pipelines config against the schema provided by Microsoft"

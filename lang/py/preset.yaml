@@ -19,17 +19,17 @@ repos:
       - id: pyprojectsort
         description: "`pyprojectsort` is a formatter for pyproject.toml files"
   - repo: https://github.com/adamchainz/blacken-docs
-    rev: 1.20.0
+    rev: 1.21.0
     hooks:
       - id: blacken-docs
         description: "Run `black` on python code blocks in documentation files"
   - repo: https://github.com/facebook/pyrefly-pre-commit
-    rev: 1.4.1
+    rev: 1.5.1
     hooks:
       - id: pyrefly-check
         description: "Run `pyrefly check` for Python type checking."
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v0.0.107
+    rev: v1.0.0
     hooks:
       - id: ty
         description: "Run 'ty' for extremely fast Python type checking"
@@ -114,7 +114,7 @@ repos:
         description: "Automatically upgrade syntax for newer versions."
         category: legacy
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.9
+    rev: 0.13.12
     hooks:
       - id: uv-lock
         description: "Automatically run 'uv lock' on your project dependencies"
@@ -138,7 +138,7 @@ repos:
       - id: deptry
         description: "deptry is a command line tool to check for issues with dependencies in a Python project, such as unused or missing dependencies."
   - repo: https://github.com/shelkesays/safelint
-    rev: v2.18.1  # replace with the latest release tag (Java requires v2.1.0+, Rust requires v2.2.0+)
+    rev: v2.19.0rc1  # replace with the latest release tag (Java requires v2.1.0+, Rust requires v2.2.0+)
     hooks:
       - id: safelint
         # Required in v2.0.0+, pick the line for the language(s) your repo lints:
@@ -192,7 +192,7 @@ repos:
       - id: impact-gate
         description: "ImpactGate is a tool for analyzing the impact of code changes in your project."
   - repo: https://github.com/zubanls/zuban-pre-commit
-    rev: v0.10.2
+    rev: v0.11.1
     hooks:
       - id: zuban
         args: [--pretty]  # optional
@@ -214,7 +214,7 @@ repos:
         description: "Automatically use the walrus operator"
         category: experimental
   - repo: https://github.com/Apakottur/unref-pre-commit
-    rev: v0.5.1
+    rev: v0.6.4
     hooks:
       - id: unref
         description: "An extremely fast Python dead code finder, written in Rust"
