@@ -85,6 +85,11 @@ repos:
     hooks:
       - id: gitleaks
         description: "Detect hardcoded secrets using Gitleaks"
+  - repo: https://github.com/atlasautomaton/repo-audit
+    rev: v1.1.0
+    hooks:
+      - id: repo-audit
+        description: "Read-only audit of the repository (tracked .env files, secrets in code and git history); fails with exit code 2 if a secret is found."
   - repo: https://github.com/thoughtworks/talisman
     rev: v1.37.0
     hooks:
