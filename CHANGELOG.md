@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Enhancements
+
+- Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
+
 ## [0.9.0]
 
 ### Enhancements
