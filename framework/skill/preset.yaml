@@ -1,7 +1,7 @@
 ---
 repos:
   - repo: https://github.com/bitflight-devops/skilllint
-    rev: v1.23.1
+    rev: v1.23.6
     hooks:
       - id: skilllint
         description: >-
