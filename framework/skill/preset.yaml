@@ -15,10 +15,12 @@ repos:
           fix application for paths containing `failing-examples/` (skilllint also guards
           fixtures). Review `git diff` before committing.
   - repo: https://github.com/hermes-labs-ai/lintlang
-    rev: v0.8.3
+    rev: v0.9.0
     hooks:
       - id: lintlang
-        args: [AGENTS.md]
+        description: >-
+          Report structural findings in staged agent instructions, skills, and
+          recognized configuration files without blocking commits on findings.
   - repo: https://github.com/ScienceIsNeato/slop-mop
     rev: v2.19.0  # use the latest release tag
     hooks:
