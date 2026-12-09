@@ -91,6 +91,29 @@ class TestGeneratedRecommendations:
 
 
 class TestGenerateHappyPath:
+    @pytest.mark.parametrize("fmt", [OutputFormat.YAML, OutputFormat.TOML])
+    def test_skill_lintlang_uses_the_runners_staged_file_selection(
+        self, fmt: OutputFormat
+    ) -> None:
+        root = Path(__file__).resolve().parents[2]
+        result = _generate([], ["skill"], Catalog.load(root), fmt=fmt)
+        config = (
+            yaml.safe_load(result.content)
+            if fmt is OutputFormat.YAML
+            else tomllib.loads(result.content)
+        )
+        repo = next(
+            repo
+            for repo in config["repos"]
+            if repo["repo"] == "https://github.com/hermes-labs-ai/lintlang"
+        )
+        hook = next(hook for hook in repo["hooks"] if hook["id"] == "lintlang")
+
+        # Requiring a root AGENTS.md breaks a skill-only repository. Leave
+        # file selection to the released hook and the runner's staged paths.
+        assert "args" not in hook
+        assert hook["description"]
+
     def test_merges_common_and_language(self, tmp_preset_dir: Path) -> None:
         result = _generate(["py"], [], Catalog.load(tmp_preset_dir))
         assert result.langs == ("py",)
