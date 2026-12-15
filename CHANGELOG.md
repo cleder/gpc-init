@@ -8,6 +8,28 @@ All notable changes to this project will be documented in this file.
 
 - Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
 
+## [0.9.1]
+
+### Enhancements
+
+- The `mutmut-kill-survivors` workflow writes tests that carry their reason: each test gets a docstring with the business rule the mutation breaks (and its ticket or ADR when there is one), and the Write prompt now forbids patching out the function under test, asserting on log or message text, comparing default values and hard-coded ids.
+  A survivor whose analysis cannot state a business rule still gets a test, written after the ones that have a rule, and the test's docstring says that no business rule could be found.
+- The `mutmut-kill-survivors` workflow remembers what it tried: `scripts/mutmut_state.py` counts attempts per mutant across runs and parks a mutant after `max_attempts_per_mutant` failed tests (default 2, in `[tool.mutmut-workflow]`, with an optional `max_mutants_per_pass`).
+  Each mutant gets one outcome (`suspected_bug`, `dead_code`, `test_design`, `equivalent` or `missing_test`), and only a missing test costs an attempt.
+  State moves from `.mutmut-equivalents.json` to one file per module in `.mutmut-analysis/`, keyed by function hash, mutmut version, mutation settings and hashed dependencies, so a parked mutant reopens when any of them changes.
+- Add `unref` (experimental) to the `py` preset, by @Apakottur.
+- Add `biston` (experimental) to the `py` preset, by @mojzis.
+
+### Changed
+
+- `just test`, `CONTRIBUTING.md`, the pull request checklist and `CLAUDE.md` now name `zuban` next to `ty` and `pyrefly`: CI already ran it as the third type checker, but a local `just test` and the pre-commit hooks did not.
+
+### Bug Fixes
+
+- The `mutmut-kill-survivors` workflow no longer reports stale results or miscounts kills: Verify re-runs the targeted mutants and then one fresh run, mutants with no tests are collected, only mutants mutmut reports as `killed` count as killed, relayed mutant lists carry a checksum, proposed tests outside mutmut's test selection are refused, and a preflight stops the run on an old mutmut, a failing repeated test session or a missing `also_copy` entry.
+  The `mutmut` dev dependency now requires 3.8.1 or newer, and `[tool.mutmut]` copies `CHANGELOG.md` into `mutants/`, without which the stats run failed in `test_changelog_section.py`.
+- `just release` runs every pre-commit hook on all files before committing, so a bumped hook cannot reformat files after the tag; `just ship` shows the real error when a `gh` or `git` command fails; the preset revision check in `validate-presets` skips `tests/fixtures`, whose pins are asserted by the tests.
+
 ## [0.9.0]
 
 ### Enhancements
