@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - Add `csv-table-structure` (experimental) to the `csv` preset, by @roli-lpci.
   It checks header names and record widths without requiring a company column.
   Keep the explicit `csv-quality-gate` hook for company data.
+- Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
 
 ## [0.9.1]
 
