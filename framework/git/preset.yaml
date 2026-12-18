@@ -1,7 +1,7 @@
 ---
 repos:
   - repo: https://github.com/commit-check/commit-check
-    rev: v2.25.0
+    rev: v2.28.0
     hooks:
       - id: check-message
         args:
@@ -111,3 +111,10 @@ repos:
         description: "Validate GitHub issue config against the schema provided by SchemaStore"
       - id: check-metaschema
         description: "Validate JSON Schema files against their matching metaschema"
+  - repo: https://github.com/Mattbusel/throng
+    rev: review-hook-v1.0.0
+    hooks:
+      - id: throng-review
+        category: experimental
+        name: Check Throng review against current commit
+        description: "Verify a saved Throng report and test verdict against HEAD and the merge base offline (manual stage, Git and Node 20+)."
