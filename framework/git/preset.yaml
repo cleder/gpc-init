@@ -112,7 +112,7 @@ repos:
       - id: check-metaschema
         description: "Validate JSON Schema files against their matching metaschema"
   - repo: https://github.com/Mattbusel/throng
-    rev: review-hook-v1.0.0
+    rev: editor-v0.5.17
     hooks:
       - id: throng-review
         category: experimental
