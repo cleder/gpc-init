@@ -2763,6 +2763,18 @@ class TestProfileFlag:
         assert "docfmt" not in _hook_ids(default.read_text(encoding="utf-8"))
         assert "docfmt" in _hook_ids(opted_in.read_text(encoding="utf-8"))
 
+    def test_git_review_requires_opt_in(self, tmp_path: Path) -> None:
+        """A saved review check must not appear in ordinary Git configurations."""
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            args = ["--lang", "py", "--framework", "git", *extra, "--output", str(path)]
+            result = runner.invoke(app, args)
+            assert result.exit_code == 0, result.output
+        assert "throng-review" not in _hook_ids(default.read_text(encoding="utf-8"))
+        enabled = _hook_ids(opted_in.read_text(encoding="utf-8"))
+        assert enabled.count("throng-review") == 1
+
     def test_experimental_profile_adds_experimental_hook_for_csv(
         self, tmp_path: Path
     ) -> None:

@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Enhancements
 
+- Add `throng-review` (experimental) to the `git` preset, by @Mattbusel.
 - Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
 
 ## [0.9.1]
