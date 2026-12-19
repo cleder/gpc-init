@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Enhancements
 
+- Add `packready-offline` (experimental, manual) to the `md` preset, by @Foxy9795.
 - Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
 
 ## [0.9.1]
