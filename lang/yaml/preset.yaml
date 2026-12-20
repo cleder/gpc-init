@@ -21,3 +21,4 @@ repos:
     hooks:
       - id: check-gha-pinning
         description: "Check that GitHub Actions workflows pin every action to a full commit SHA"
+        category: experimental
