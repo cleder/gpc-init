@@ -99,6 +99,12 @@ repos:
       - id: docfmt-check
         description: "Fail if any Python docstrings would be reformatted by docfmt"
         category: experimental
+  - repo: https://github.com/ArvtekEarn/docdrift
+    rev: v0.1.2
+    hooks:
+      - id: docdrift
+        description: "Fail when a docstring's Args/Returns/Raises no longer match the function signature (Google, NumPy, Sphinx)"
+        category: experimental
   - repo: https://github.com/econchick/interrogate
     rev: 1.7.0
     hooks:
