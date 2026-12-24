@@ -24,7 +24,7 @@ repos:
       - id: blacken-docs
         description: "Run `black` on python code blocks in documentation files"
   - repo: https://github.com/facebook/pyrefly-pre-commit
-    rev: 1.6.0.dev5
+    rev: 1.5.3
     hooks:
       - id: pyrefly-check
         description: "Run `pyrefly check` for Python type checking."
@@ -230,16 +230,4 @@ repos:
     hooks:
       - id: biston
         description: "Detect structural code clones involving the files changed in a commit"
-        category: experimental
-  - repo: https://github.com/officefloor/ImpactGate
-    rev: v0.4.2
-    hooks:
-      - id: impact-gate
-        description: "ImpactGate is a tool for analyzing the impact of code changes in your project."
-        category: experimental
-  - repo: https://github.com/kucherenko/jscpd
-    rev: v5.4.4
-    hooks:
-      - id: jscpd
-        description: "jscpd is a tool for detecting copy-pasted code in your projects."
         category: experimental

@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 - Add `sqlclean-check` (experimental) to the `sql` preset, by @sqlstack-io.
 - Add `seeitfail-check` (experimental, `manual` stage) to the `common` preset, by @Marshal-GG.
 - Add `docdrift` (experimental) to the `py` preset, by @ArvtekEarn.
+- Add `docrot` (experimental) to the `md` preset, by @dager23.
 
 ## [0.9.1]
 

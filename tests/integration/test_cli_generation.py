@@ -2851,6 +2851,20 @@ class TestProfileFlag:
         assert (hook_id in default_ids) is in_default
         assert hook_id in _hook_ids(opted_in.read_text(encoding="utf-8"))
 
+    @pytest.mark.parametrize("profile_args", [(), ("--profile", "experimental")])
+    def test_py_runs_released_default_hooks_once(
+        self, tmp_path: Path, profile_args: tuple[str, ...]
+    ) -> None:
+        """A second preset entry must not drop or double a released default hook."""
+        output = tmp_path / "config.yaml"
+        result = runner.invoke(
+            app, ["--lang", "py", *profile_args, "--output", str(output)]
+        )
+        assert result.exit_code == 0, result.output
+        hook_ids = _hook_ids(output.read_text(encoding="utf-8"))
+        assert hook_ids.count("jscpd") == 1
+        assert hook_ids.count("impact-gate") == 1
+
     def test_xmllint_does_not_recover_broken_xml(self, tmp_path: Path) -> None:
         """Recovery mode can overwrite a broken file with only its parsable parts."""
         output = tmp_path / "config.yaml"
