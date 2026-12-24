@@ -1,7 +1,7 @@
 ---
 repos:
   - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: v0.3.10
+    rev: v0.4.4
     hooks:
       - id: rumdl-fmt
         description: "Format Markdown files in place. Always exits 0; relies on pre-commit file-change detection."
@@ -18,13 +18,13 @@ repos:
       - id: proselint
         description: "This hook checks language usage and style in text files."
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.24.2
+    rev: v0.25.0
     hooks:
       - id: markdownlint-cli2
         args: []
         description: "Checks the style of Markdown/CommonMark files."
   - repo: https://github.com/txemi/darnlink
-    rev: v0.40.0
+    rev: v0.44.0
     hooks:
       - id: darnlink
         description: "Fail the commit if any robust link is broken"
@@ -43,3 +43,9 @@ repos:
       - id: mdoctest
         category: experimental
         description: "Run the console sessions and code blocks in your Markdown docs and check their output still matches; add args [--fix] to regenerate expected output in place."
+  - repo: https://github.com/dager23/docrot
+    rev: v0.1.0
+    hooks:
+      - id: docrot        # runs --changed-only for speed
+        description: Flags doc references to symbols, paths, and commands that no longer resolve.
+        category: experimental

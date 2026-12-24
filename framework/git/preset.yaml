@@ -1,7 +1,7 @@
 ---
 repos:
   - repo: https://github.com/commit-check/commit-check
-    rev: v2.25.0
+    rev: v2.29.0
     hooks:
       - id: check-message
         args:
@@ -19,7 +19,7 @@ repos:
       - id: check-no-force-push
         description: "prevents force pushes to remote branches"
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.20.1
+    rev: v4.21.1
     hooks:
       - id: commitizen
         stages: [commit-msg]
