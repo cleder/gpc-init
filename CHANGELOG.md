@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
 - Add `seeitfail-check` (experimental, `manual` stage) to the `common` preset, by @Marshal-GG.
+- Add `docdrift` (experimental) to the `py` preset, by @ArvtekEarn.
 
 ## [0.9.1]
 
