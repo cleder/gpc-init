@@ -1,0 +1,10 @@
+---
+fullname: XML
+icon: "🏷️"
+extensions:
+  - .xml
+  - .xsd
+  - .xsl
+  - .xslt
+filenames: []
+aliases: []

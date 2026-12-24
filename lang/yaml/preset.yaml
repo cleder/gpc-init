@@ -8,7 +8,7 @@ repos:
         category: legacy
   - repo: https://github.com/owenlamont/ryl-pre-commit
     # Match the latest ryl release tag.
-    rev: v0.30.0
+    rev: v0.30.1
     hooks:
       - id: ryl-check
         description: "Lint YAML files with the ryl CLI"
@@ -16,3 +16,9 @@ repos:
         description: "Lint YAML embedded in Markdown (front matter + fenced yaml blocks)"
       - id: ryl-format
         description: "Format YAML files with the ryl CLI"
+  - repo: https://github.com/lalten/check-gha-pinning
+    rev: v1.5.0
+    hooks:
+      - id: check-gha-pinning
+        description: "Check that GitHub Actions workflows pin every action to a full commit SHA"
+        category: experimental
