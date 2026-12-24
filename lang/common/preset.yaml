@@ -91,6 +91,13 @@ repos:
       - id: repo-audit
         description: "Read-only audit of the repository (tracked .env files, secrets in code and git history); fails with exit code 2 if a secret is found."
         category: experimental
+  - repo: https://github.com/Marshal-GG/seeitfail
+    rev: v2026.12.6
+    hooks:
+      - id: seeitfail-check
+        description: "Check that every mutation is up to date with the code."
+        stages: [manual]  # needs spec files in a seeitfail/ folder
+        category: experimental
   - repo: https://github.com/thoughtworks/talisman
     rev: v1.37.0
     hooks:
