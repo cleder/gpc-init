@@ -1,7 +1,7 @@
 ---
 repos:
   - repo: https://github.com/sphinx-contrib/sphinx-lint
-    rev: "v1.0.2"
+    rev: "v1.1.0"
     hooks:
       - id: sphinx-lint
         description: "Searches for common problems in Sphinx-flavored reST files"

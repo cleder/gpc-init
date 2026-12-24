@@ -7,7 +7,13 @@ All notable changes to this project will be documented in this file.
 ### Enhancements
 
 - Add `packready-offline` (experimental, manual) to the `md` preset, by @Foxy9795.
+- Add an `xml` preset with `xmllint-format` and `lemminx-format` (experimental), by @lalten.
 - Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
+- Add `check-gha-pinning` (experimental) to the `yaml` preset, by @lalten.
+- Add `sfdb-lint` (experimental) to the `sql` preset, by @Zu67.
+- Add `sqlclean-check` (experimental) to the `sql` preset, by @sqlstack-io.
+- Add `seeitfail-check` (experimental, `manual` stage) to the `common` preset, by @Marshal-GG.
+- Add `docdrift` (experimental) to the `py` preset, by @ArvtekEarn.
 
 ## [0.9.1]
 
