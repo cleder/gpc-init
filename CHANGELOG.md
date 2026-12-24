@@ -7,6 +7,8 @@ All notable changes to this project will be documented in this file.
 ### Enhancements
 
 - Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
+- Add `sfdb-lint` (experimental) to the `sql` preset, by @Zu67.
+- Add `sqlclean-check` (experimental) to the `sql` preset, by @sqlstack-io.
 
 ## [0.9.1]
 
