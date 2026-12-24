@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.9.2]
+
 ### Enhancements
 
 - Add `csv-table-structure` (experimental) to the `csv` preset, by @roli-lpci.
