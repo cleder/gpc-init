@@ -2790,6 +2790,22 @@ class TestProfileFlag:
         assert "csv-quality-gate" not in _hook_ids(default.read_text(encoding="utf-8"))
         assert "csv-quality-gate" in _hook_ids(opted_in.read_text(encoding="utf-8"))
 
+    def test_experimental_profile_adds_experimental_hooks_for_sql(
+        self, tmp_path: Path
+    ) -> None:
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            result = runner.invoke(
+                app, ["--lang", "sql", *extra, "--output", str(path)]
+            )
+            assert result.exit_code == 0, result.output
+        added = _hook_ids(opted_in.read_text(encoding="utf-8"))
+        default_ids = _hook_ids(default.read_text(encoding="utf-8"))
+        for hook_id in ("sfdb-lint", "sqlclean-check"):
+            assert hook_id in added
+            assert hook_id not in default_ids
+
     @pytest.mark.parametrize(
         "profile_args",
         [

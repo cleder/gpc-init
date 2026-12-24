@@ -22,3 +22,18 @@ repos:
         language_version: python
         additional_dependencies: ['.[jinjafmt]']
         description: "Formats sql files with `sqlfmt`"
+  - repo: https://github.com/Zu67/snowflake-databricks-lint
+    rev: v0.1.1
+    hooks:
+      - id: sfdb-lint
+        files: path/to/snowflake/sql/to/migrate/to/databricks
+        description: "Lint Snowflake SQL (including dbt Jinja models) for Databricks SQL migration issues"
+        category: experimental
+  - repo: https://github.com/sqlstack-io/sqlclean
+    rev: v0.28.1
+    hooks:
+      - id: sqlclean-check
+        description: >-
+          Report SQL lint findings without changing files. Builds from source, so
+          it needs a C compiler. Set your SQL dialect in sqlclean.toml.
+        category: experimental
