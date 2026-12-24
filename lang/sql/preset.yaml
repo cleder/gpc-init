@@ -33,5 +33,7 @@ repos:
     rev: v0.28.1
     hooks:
       - id: sqlclean-check
-        description: "Report SQL lint findings without changing files."
+        description: >-
+          Report SQL lint findings without changing files. Builds from source, so
+          it needs a C compiler. Set your SQL dialect in sqlclean.toml.
         category: experimental
