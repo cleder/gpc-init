@@ -9,7 +9,7 @@ repos:
       - id: latexindent-docker
         description: Run latexindent.pl (get dependencies using Docker)
   - repo: https://github.com/WGUNDERWOOD/tex-fmt
-    rev: v0.5.7
+    rev: v0.6.0
     hooks:
       - id: tex-fmt
         description: Format LaTeX files

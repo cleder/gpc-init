@@ -104,7 +104,7 @@ pc-init list
 
 ```text
 Languages:
-  cpp, css, csv, docker, env, go, groovy, img, js, kt, lua, make, md, nb, proto, py, pyx, r, rb, rs, rst, sh, sql, swift, tex, tf, toml, yaml
+  cpp, css, csv, docker, env, go, groovy, img, js, kt, lua, make, md, nb, proto, py, pyx, r, rb, rs, rst, sh, sql, swift, tex, tf, toml, xml, yaml
 
 Frameworks:
   ansible, behave, django, git, k8s, nika, react, skill, sphinx
@@ -154,6 +154,7 @@ pc-init list --presets https://github.com/org/my-presets
 | `pyx` | Cython |
 | `rst` | reStructuredText |
 | `tex` | LaTeX |
+| `xml` | XML |
 
 Language aliases `python`, `javascript`, `typescript`, `ts`, `rust`, `ruby`, `golang`, `shell`, `bash`, `image`, `notebook`, `jupyter`, `dockerfile`, `makefile`, `terraform`, `c`, `c++`, `kotlin`, and `cython` are also accepted.
 
@@ -226,6 +227,7 @@ Run with --force to overwrite '.pre-commit-config.yaml'.
 | `.pyx` | `pyx` |
 | `.rst`, `.rest` | `rst` |
 | `.tex`, `.sty`, `.cls` | `tex` |
+| `.xml`, `.xsd`, `.xsl`, `.xslt` | `xml` |
 | `.env`, `.env.*` (filename) | `env` |
 | `Dockerfile` (filename) | `docker` |
 | `Makefile` (filename) | `make` |
