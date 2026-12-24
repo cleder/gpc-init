@@ -2777,6 +2777,25 @@ class TestProfileFlag:
         assert "docfmt" not in _hook_ids(default.read_text(encoding="utf-8"))
         assert "docfmt" in _hook_ids(opted_in.read_text(encoding="utf-8"))
 
+    def test_packready_is_opt_in_and_manual(self, tmp_path: Path) -> None:
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            result = runner.invoke(app, ["--lang", "md", *extra, "--output", str(path)])
+            assert result.exit_code == 0, result.output
+        assert "packready-offline" not in _hook_ids(default.read_text(encoding="utf-8"))
+        config = yaml.safe_load(opted_in.read_text(encoding="utf-8"))
+        (hook,) = (
+            item
+            for repo in config["repos"]
+            for item in repo["hooks"]
+            if item["id"] == "packready-offline"
+        )
+        assert hook["stages"] == ["manual"]
+        assert hook["pass_filenames"] is False
+        assert hook["always_run"] is True
+        assert "category" not in hook
+
     def test_experimental_profile_adds_experimental_hook_for_csv(
         self, tmp_path: Path
     ) -> None:

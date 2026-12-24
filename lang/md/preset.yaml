@@ -49,3 +49,15 @@ repos:
       - id: docrot        # runs --changed-only for speed
         description: Flags doc references to symbols, paths, and commands that no longer resolve.
         category: experimental
+  - repo: local
+    hooks:
+      - id: packready-offline
+        name: Check offline project assets
+        description: "Scan the working tree for offline blockers including missing Markdown embeds and remote images. Requires Python 3.11+."
+        category: experimental
+        language: python
+        additional_dependencies: ["packready==0.3.1"]
+        entry: packready scan . --fail-on blockers
+        pass_filenames: false
+        always_run: true
+        stages: [manual]

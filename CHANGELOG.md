@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Enhancements
 
+- Add `packready-offline` (experimental, manual) to the `md` preset, by @Foxy9795.
 - Add an `xml` preset with `xmllint-format` and `lemminx-format` (experimental), by @lalten.
 - Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
 - Add `check-gha-pinning` (experimental) to the `yaml` preset, by @lalten.
