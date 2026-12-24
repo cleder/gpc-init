@@ -86,7 +86,7 @@ repos:
       - id: gitleaks
         description: "Detect hardcoded secrets using Gitleaks"
   - repo: https://github.com/atlasautomaton/repo-audit
-    rev: v1.1.0
+    rev: v1
     hooks:
       - id: repo-audit
         description: "Read-only audit of the repository (tracked .env files, secrets in code and git history); fails with exit code 2 if a secret is found."
@@ -99,7 +99,7 @@ repos:
       - id: talisman-push
         description: "talisman"
   - repo: https://github.com/trufflesecurity/truffleHog
-    rev: v3.100.1
+    rev: v3.101.0
     hooks:
       - id: trufflehog
         args: ["--only-verified"]
@@ -113,7 +113,7 @@ repos:
         args: ["--baseline", ".secrets.baseline"]
         description: "Detects high entropy strings that are likely to be passwords."
   - repo: https://github.com/semgrep/semgrep
-    rev: v1.187.0
+    rev: v1.190.0
     hooks:
       - id: semgrep
         args: [--config, auto, --error]
@@ -130,12 +130,12 @@ repos:
       - id: vercheck
         description: "Check that the version in pyproject.toml/Cargo.toml is PEP-440 compliant (auto-detects whichever manifest is present; if both exist, they must agree)."
   - repo: https://github.com/kucherenko/jscpd
-    rev: v5.4.3
+    rev: v5.4.4
     hooks:
       - id: jscpd
         description: "Check for duplicated code"
   - repo: https://github.com/errata-ai/vale
-    rev: v3.29.0
+    rev: v3.33.1
     hooks:
       - id: vale
         description: "Run vale on your text"
