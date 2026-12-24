@@ -2831,6 +2831,42 @@ class TestProfileFlag:
             assert hook_id not in default_ids
 
     @pytest.mark.parametrize(
+        ("lang", "hook_id", "in_default"),
+        [
+            ("xml", "xmllint-format", True),
+            ("xml", "lemminx-format", False),
+            ("py", "docdrift", False),
+            ("yaml", "check-gha-pinning", False),
+        ],
+    )
+    def test_profile_selects_hook(
+        self, tmp_path: Path, lang: str, hook_id: str, *, in_default: bool
+    ) -> None:
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            result = runner.invoke(app, ["--lang", lang, *extra, "--output", str(path)])
+            assert result.exit_code == 0, result.output
+        default_ids = _hook_ids(default.read_text(encoding="utf-8"))
+        assert (hook_id in default_ids) is in_default
+        assert hook_id in _hook_ids(opted_in.read_text(encoding="utf-8"))
+
+    def test_xmllint_does_not_recover_broken_xml(self, tmp_path: Path) -> None:
+        """Recovery mode can overwrite a broken file with only its parsable parts."""
+        output = tmp_path / "config.yaml"
+        result = runner.invoke(app, ["--lang", "xml", "--output", str(output)])
+        assert result.exit_code == 0, result.output
+        config = yaml.safe_load(output.read_text(encoding="utf-8"))
+        hooks = {h["id"]: h for repo in config["repos"] for h in repo["hooks"]}
+        assert hooks["xmllint-format"]["args"] == [
+            "--format",
+            "--noblanks",
+            "--nsclean",
+            "--XMLLINT_INDENT",
+            "    ",
+        ]
+
+    @pytest.mark.parametrize(
         "profile_args",
         [
             ["--profile", "legacy,experimental"],
