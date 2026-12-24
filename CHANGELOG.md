@@ -19,6 +19,10 @@ All notable changes to this project will be documented in this file.
 - Add `docdrift` (experimental) to the `py` preset, by @ArvtekEarn.
 - Add `docrot` (experimental) to the `md` preset, by @dager23.
 
+### Bug Fixes
+
+- The `skill` preset's `lintlang` hook no longer fails in repositories without an `AGENTS.md`: it checks the staged agent instruction files instead of always being given `AGENTS.md`.
+
 ## [0.9.1]
 
 ### Enhancements
