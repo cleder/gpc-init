@@ -1,7 +1,7 @@
 repos:
-  - repo: https://github.com/hermes-labs-ai/csv-quality-gate
+  - repo: https://github.com/roli-lpci/csv-quality-gate
     rev: v0.4.0
     hooks:
-      - id: csv-quality-gate
+      - id: csv-table-structure
         category: experimental
-        description: "Check staged CSV files for shape and quality issues before ingestion."
+        description: Check header names and record widths in staged CSV files without requiring a company column.

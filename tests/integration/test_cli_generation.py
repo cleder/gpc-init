@@ -1685,7 +1685,8 @@ class TestDiffOnExistingFile:
         output.write_text("existing: content\n", encoding="utf-8")
         result = runner.invoke(app, ["--lang", "py", "--output", str(output)])
         assert result.exit_code == 1
-        assert f"pc-init --lang=py --output={output} --force" in result.output
+        output_arg = shlex.quote(f"--output={output}")
+        assert f"pc-init --lang=py {output_arg} --force" in result.output
 
     def test_force_command_hint_includes_lang_flag(self, tmp_path: Path) -> None:
         """
@@ -2806,8 +2807,12 @@ class TestProfileFlag:
                 app, ["--lang", "csv", *extra, "--output", str(path)]
             )
             assert result.exit_code == 0, result.output
-        assert "csv-quality-gate" not in _hook_ids(default.read_text(encoding="utf-8"))
-        assert "csv-quality-gate" in _hook_ids(opted_in.read_text(encoding="utf-8"))
+        assert "csv-table-structure" not in _hook_ids(
+            default.read_text(encoding="utf-8")
+        )
+        enabled = _hook_ids(opted_in.read_text(encoding="utf-8"))
+        assert "csv-table-structure" in enabled
+        assert "csv-quality-gate" not in enabled
 
     def test_experimental_profile_adds_experimental_hooks_for_sql(
         self, tmp_path: Path
