@@ -1685,7 +1685,8 @@ class TestDiffOnExistingFile:
         output.write_text("existing: content\n", encoding="utf-8")
         result = runner.invoke(app, ["--lang", "py", "--output", str(output)])
         assert result.exit_code == 1
-        assert f"pc-init --lang=py --output={output} --force" in result.output
+        output_arg = shlex.quote(f"--output={output}")
+        assert f"pc-init --lang=py {output_arg} --force" in result.output
 
     def test_force_command_hint_includes_lang_flag(self, tmp_path: Path) -> None:
         """
@@ -2753,6 +2754,20 @@ class TestProfileFlag:
         assert "mypy" not in hook_ids
         assert "flake8" not in hook_ids
 
+    def test_experimental_profile_adds_seeitfail_on_manual_stage(
+        self, tmp_path: Path
+    ) -> None:
+        """Seeitfail fails without spec files, so it must not run on commit."""
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            result = runner.invoke(app, ["--lang", "py", *extra, "--output", str(path)])
+            assert result.exit_code == 0, result.output
+        assert "seeitfail-check" not in _hook_ids(default.read_text(encoding="utf-8"))
+        config = yaml.safe_load(opted_in.read_text(encoding="utf-8"))
+        hooks = {h["id"]: h for repo in config["repos"] for h in repo["hooks"]}
+        assert hooks["seeitfail-check"]["stages"] == ["manual"]
+
     def test_experimental_profile_adds_experimental_hooks(self, tmp_path: Path) -> None:
         """--profile experimental opts in to hooks that are absent by default."""
         default = tmp_path / "default.yaml"
@@ -2762,6 +2777,25 @@ class TestProfileFlag:
             assert result.exit_code == 0, result.output
         assert "docfmt" not in _hook_ids(default.read_text(encoding="utf-8"))
         assert "docfmt" in _hook_ids(opted_in.read_text(encoding="utf-8"))
+
+    def test_packready_is_opt_in_and_manual(self, tmp_path: Path) -> None:
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            result = runner.invoke(app, ["--lang", "md", *extra, "--output", str(path)])
+            assert result.exit_code == 0, result.output
+        assert "packready-offline" not in _hook_ids(default.read_text(encoding="utf-8"))
+        config = yaml.safe_load(opted_in.read_text(encoding="utf-8"))
+        (hook,) = (
+            item
+            for repo in config["repos"]
+            for item in repo["hooks"]
+            if item["id"] == "packready-offline"
+        )
+        assert hook["stages"] == ["manual"]
+        assert hook["pass_filenames"] is False
+        assert hook["always_run"] is True
+        assert "category" not in hook
 
     def test_experimental_profile_adds_experimental_hook_for_csv(
         self, tmp_path: Path
@@ -2773,8 +2807,78 @@ class TestProfileFlag:
                 app, ["--lang", "csv", *extra, "--output", str(path)]
             )
             assert result.exit_code == 0, result.output
-        assert "csv-quality-gate" not in _hook_ids(default.read_text(encoding="utf-8"))
-        assert "csv-quality-gate" in _hook_ids(opted_in.read_text(encoding="utf-8"))
+        assert "csv-table-structure" not in _hook_ids(
+            default.read_text(encoding="utf-8")
+        )
+        enabled = _hook_ids(opted_in.read_text(encoding="utf-8"))
+        assert "csv-table-structure" in enabled
+        assert "csv-quality-gate" not in enabled
+
+    def test_experimental_profile_adds_experimental_hooks_for_sql(
+        self, tmp_path: Path
+    ) -> None:
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            result = runner.invoke(
+                app, ["--lang", "sql", *extra, "--output", str(path)]
+            )
+            assert result.exit_code == 0, result.output
+        added = _hook_ids(opted_in.read_text(encoding="utf-8"))
+        default_ids = _hook_ids(default.read_text(encoding="utf-8"))
+        for hook_id in ("sfdb-lint", "sqlclean-check"):
+            assert hook_id in added
+            assert hook_id not in default_ids
+
+    @pytest.mark.parametrize(
+        ("lang", "hook_id", "in_default"),
+        [
+            ("xml", "xmllint-format", True),
+            ("xml", "lemminx-format", False),
+            ("py", "docdrift", False),
+            ("yaml", "check-gha-pinning", False),
+        ],
+    )
+    def test_profile_selects_hook(
+        self, tmp_path: Path, lang: str, hook_id: str, *, in_default: bool
+    ) -> None:
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            result = runner.invoke(app, ["--lang", lang, *extra, "--output", str(path)])
+            assert result.exit_code == 0, result.output
+        default_ids = _hook_ids(default.read_text(encoding="utf-8"))
+        assert (hook_id in default_ids) is in_default
+        assert hook_id in _hook_ids(opted_in.read_text(encoding="utf-8"))
+
+    @pytest.mark.parametrize("profile_args", [(), ("--profile", "experimental")])
+    def test_py_runs_released_default_hooks_once(
+        self, tmp_path: Path, profile_args: tuple[str, ...]
+    ) -> None:
+        """A second preset entry must not drop or double a released default hook."""
+        output = tmp_path / "config.yaml"
+        result = runner.invoke(
+            app, ["--lang", "py", *profile_args, "--output", str(output)]
+        )
+        assert result.exit_code == 0, result.output
+        hook_ids = _hook_ids(output.read_text(encoding="utf-8"))
+        assert hook_ids.count("jscpd") == 1
+        assert hook_ids.count("impact-gate") == 1
+
+    def test_xmllint_does_not_recover_broken_xml(self, tmp_path: Path) -> None:
+        """Recovery mode can overwrite a broken file with only its parsable parts."""
+        output = tmp_path / "config.yaml"
+        result = runner.invoke(app, ["--lang", "xml", "--output", str(output)])
+        assert result.exit_code == 0, result.output
+        config = yaml.safe_load(output.read_text(encoding="utf-8"))
+        hooks = {h["id"]: h for repo in config["repos"] for h in repo["hooks"]}
+        assert hooks["xmllint-format"]["args"] == [
+            "--format",
+            "--noblanks",
+            "--nsclean",
+            "--XMLLINT_INDENT",
+            "    ",
+        ]
 
     @pytest.mark.parametrize(
         "profile_args",

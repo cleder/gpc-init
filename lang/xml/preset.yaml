@@ -1,0 +1,23 @@
+---
+repos:
+  - repo: https://github.com/lalten/xmllint-format-hook
+    # Release tags follow the libxml2 version.
+    rev: v2.15.4
+    hooks:
+      - id: xmllint-format
+        description: "Format xml files with xmllint"
+        # The hook's default args without --recover, which can overwrite a
+        # broken file with only the parts that xmllint could parse.
+        args:
+          - --format
+          - --noblanks
+          - --nsclean
+          - --XMLLINT_INDENT
+          - "    "
+  - repo: https://github.com/lalten/lemminx-pre-commit-hook
+    # Release tags follow the LemMinX version.
+    rev: v0.40.1
+    hooks:
+      - id: lemminx-format
+        description: "Format xml files with LemMinX"
+        category: experimental

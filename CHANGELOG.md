@@ -4,9 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.9.2]
+
 ### Enhancements
 
-- Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
+- Add `csv-table-structure` (experimental) to the `csv` preset, by @roli-lpci.
+  It checks header names and record widths without requiring a company column.
+  Keep the explicit `csv-quality-gate` hook for company data.
+- Add `packready-offline` (experimental, manual) to the `md` preset, by @Foxy9795.
+- Add an `xml` preset with `xmllint-format` and `lemminx-format` (experimental), by @lalten.
+- Add `check-gha-pinning` (experimental) to the `yaml` preset, by @lalten.
+- Add `sfdb-lint` (experimental) to the `sql` preset, by @Zu67.
+- Add `sqlclean-check` (experimental) to the `sql` preset, by @sqlstack-io.
+- Add `seeitfail-check` (experimental, `manual` stage) to the `common` preset, by @Marshal-GG.
+- Add `docdrift` (experimental) to the `py` preset, by @ArvtekEarn.
+- Add `docrot` (experimental) to the `md` preset, by @dager23.
 
 ## [0.9.1]
 
@@ -19,6 +31,7 @@ All notable changes to this project will be documented in this file.
   State moves from `.mutmut-equivalents.json` to one file per module in `.mutmut-analysis/`, keyed by function hash, mutmut version, mutation settings and hashed dependencies, so a parked mutant reopens when any of them changes.
 - Add `unref` (experimental) to the `py` preset, by @Apakottur.
 - Add `biston` (experimental) to the `py` preset, by @mojzis.
+- Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
 
 ### Changed
 
@@ -29,6 +42,7 @@ All notable changes to this project will be documented in this file.
 - The `mutmut-kill-survivors` workflow no longer reports stale results or miscounts kills: Verify re-runs the targeted mutants and then one fresh run, mutants with no tests are collected, only mutants mutmut reports as `killed` count as killed, relayed mutant lists carry a checksum, proposed tests outside mutmut's test selection are refused, and a preflight stops the run on an old mutmut, a failing repeated test session or a missing `also_copy` entry.
   The `mutmut` dev dependency now requires 3.8.1 or newer, and `[tool.mutmut]` copies `CHANGELOG.md` into `mutants/`, without which the stats run failed in `test_changelog_section.py`.
 - `just release` runs every pre-commit hook on all files before committing, so a bumped hook cannot reformat files after the tag; `just ship` shows the real error when a `gh` or `git` command fails; the preset revision check in `validate-presets` skips `tests/fixtures`, whose pins are asserted by the tests.
+- The `skill` preset's `lintlang` hook no longer fails in repositories without an `AGENTS.md`: it checks the staged agent instruction files instead of always being given `AGENTS.md`.
 
 ## [0.9.0]
 

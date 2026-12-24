@@ -1,7 +1,7 @@
 ---
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         description: "Run 'ruff check' for extremely fast Python linting"
@@ -24,17 +24,17 @@ repos:
       - id: blacken-docs
         description: "Run `black` on python code blocks in documentation files"
   - repo: https://github.com/facebook/pyrefly-pre-commit
-    rev: 1.5.1
+    rev: 1.5.3
     hooks:
       - id: pyrefly-check
         description: "Run `pyrefly check` for Python type checking."
   - repo: https://github.com/astral-sh/ty-pre-commit
-    rev: v1.0.0
+    rev: v1.5.0
     hooks:
       - id: ty
         description: "Run 'ty' for extremely fast Python type checking"
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
+    rev: v2.5.0
     hooks:
       - id: mypy
         category: legacy
@@ -52,13 +52,13 @@ repos:
         category: legacy
         description: "Style guide enforcement (superseded by ruff-check)"
   - repo: https://github.com/PyCQA/isort
-    rev: 10.0.0b3
+    rev: 10.0.0b4
     hooks:
       - id: isort
         category: legacy
         description: "Sort Python imports (superseded by ruff-check's import-sorting rules)"
   - repo: https://github.com/psf/black-pre-commit-mirror
-    rev: 26.10.1
+    rev: 26.12.0
     hooks:
       - id: black
         category: legacy
@@ -99,6 +99,12 @@ repos:
       - id: docfmt-check
         description: "Fail if any Python docstrings would be reformatted by docfmt"
         category: experimental
+  - repo: https://github.com/ArvtekEarn/docdrift
+    rev: v0.1.2
+    hooks:
+      - id: docdrift
+        description: "Fail when a docstring's Args/Returns/Raises no longer match the function signature (Google, NumPy, Sphinx)"
+        category: experimental
   - repo: https://github.com/econchick/interrogate
     rev: 1.7.0
     hooks:
@@ -114,7 +120,7 @@ repos:
         description: "Automatically upgrade syntax for newer versions."
         category: legacy
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.12
+    rev: 0.14.0
     hooks:
       - id: uv-lock
         description: "Automatically run 'uv lock' on your project dependencies"
@@ -138,7 +144,7 @@ repos:
       - id: deptry
         description: "deptry is a command line tool to check for issues with dependencies in a Python project, such as unused or missing dependencies."
   - repo: https://github.com/shelkesays/safelint
-    rev: v2.19.0rc1  # replace with the latest release tag (Java requires v2.1.0+, Rust requires v2.2.0+)
+    rev: v2.19.0  # replace with the latest release tag (Java requires v2.1.0+, Rust requires v2.2.0+)
     hooks:
       - id: safelint
         # Required in v2.0.0+, pick the line for the language(s) your repo lints:
@@ -187,12 +193,12 @@ repos:
       - id: matchify-check
         description: "Check if if-else statements can be converted to match-case statements in Python 3.10+"
   - repo: https://github.com/officefloor/ImpactGate
-    rev: v0.4.1
+    rev: v0.4.2
     hooks:
       - id: impact-gate
         description: "ImpactGate is a tool for analyzing the impact of code changes in your project."
   - repo: https://github.com/zubanls/zuban-pre-commit
-    rev: v0.11.1
+    rev: v0.11.2
     hooks:
       - id: zuban
         args: [--pretty]  # optional
@@ -214,13 +220,13 @@ repos:
         description: "Automatically use the walrus operator"
         category: experimental
   - repo: https://github.com/Apakottur/unref-pre-commit
-    rev: v0.6.4
+    rev: v0.9.1
     hooks:
       - id: unref
         description: "An extremely fast Python dead code finder, written in Rust"
         category: experimental
   - repo: https://github.com/mojzis/biston
-    rev: v0.7.8
+    rev: v0.7.10
     hooks:
       - id: biston
         description: "Detect structural code clones involving the files changed in a commit"
