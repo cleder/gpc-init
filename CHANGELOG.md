@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Enhancements
 
+- Add an `xml` preset with `xmllint-format` and `lemminx-format` (experimental), by @lalten.
 - Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
 - Add `check-gha-pinning` (experimental) to the `yaml` preset, by @lalten.
 - Add `sfdb-lint` (experimental) to the `sql` preset, by @Zu67.
