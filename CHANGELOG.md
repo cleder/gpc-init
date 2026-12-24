@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Enhancements
 
 - Add `repo-audit` (experimental) to the `common` preset, by @atlasautomaton.
+- Add `docdrift` (experimental) to the `py` preset, by @ArvtekEarn.
 
 ## [0.9.1]
 
