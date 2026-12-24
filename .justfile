@@ -14,10 +14,10 @@ validate target="all" type="lang":
 # Autoupdate target configurations. Usage: just update [target] [type]. defaults to all.
 update target="all" type="lang":
     @if [ "{{target}}" = "all" ]; then \
-        find lang framework -name "preset*.yaml" | xargs -I{} prek autoupdate -c {};\
+        find lang framework -name "preset*.yaml" | xargs -I{} prek autoupdate --exclude-tag '*.dev*' -c {};\
     else \
         echo 'Autoupdating {{target}}...';\
-        prek autoupdate -c "{{type}}/{{target}}/preset.yaml";\
+        prek autoupdate --exclude-tag '*.dev*' -c "{{type}}/{{target}}/preset.yaml";\
     fi
 
 # Create the AWESOME list. (internal use only)
@@ -52,7 +52,7 @@ prepare-release:
 # Fail if the lockfile, the local pre-commit config or any preset is not at the latest versions.
 check-release-ready:
     prek autoupdate --check
-    find lang framework -name "preset*.yaml" | xargs -I{} prek autoupdate --check -c {}
+    find lang framework -name "preset*.yaml" | xargs -I{} prek autoupdate --exclude-tag '*.dev*' --check -c {}
     ! uv lock --upgrade --dry-run 2>&1 | grep -E '^(Update|Add|Remove) '
 
 # Prepare a release on develop: upgrade, bump, promote the changelog, commit and tag (no push).

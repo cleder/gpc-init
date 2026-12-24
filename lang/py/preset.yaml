@@ -24,7 +24,7 @@ repos:
       - id: blacken-docs
         description: "Run `black` on python code blocks in documentation files"
   - repo: https://github.com/facebook/pyrefly-pre-commit
-    rev: 1.6.0.dev5
+    rev: 1.5.3
     hooks:
       - id: pyrefly-check
         description: "Run `pyrefly check` for Python type checking."

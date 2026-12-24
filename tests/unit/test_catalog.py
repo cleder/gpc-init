@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import IO, Any
 
 import pytest
+import yaml
 
 from pc_init.catalog import Catalog
 from pc_init.exceptions import (
@@ -411,3 +412,20 @@ class TestBundledCatalogRevConsistency:
                 by_rev.setdefault(str(entry.get("rev")), []).append(name)
         conflicts = {repo: by_rev for repo, by_rev in revs.items() if len(by_rev) > 1}
         assert not conflicts, f"repos pinned at more than one rev: {conflicts}"
+
+
+def test_bundled_presets_do_not_pin_development_builds() -> None:
+    """Users must not get a `.dev` build of a hook from a bundled preset."""
+    root = Path(__file__).resolve().parents[2]
+    presets = [
+        *root.glob("lang/*/preset*.yaml"),
+        *root.glob("framework/*/preset*.yaml"),
+    ]
+    assert presets
+    pins = [
+        f"{preset.relative_to(root)}: {repo['repo']} {repo['rev']}"
+        for preset in presets
+        for repo in (yaml.safe_load(preset.read_text(encoding="utf-8")) or {})["repos"]
+        if ".dev" in str(repo.get("rev", ""))
+    ]
+    assert pins == []

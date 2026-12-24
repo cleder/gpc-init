@@ -138,10 +138,11 @@ pre-commit validate-config lang/<id>/preset.yaml
 pre-commit autoupdate -c lang/<id>/preset.yaml
 
 prek validate-config lang/<id>/preset.yaml
-prek autoupdate -c lang/<id>/preset.yaml
+prek autoupdate --exclude-tag '*.dev*' -c lang/<id>/preset.yaml
 ```
 
 After running `autoupdate`, commit the file if any revisions changed.
+Presets do not pin `.dev` builds: `pre-commit autoupdate` may pick one, so revert that change.
 
 To validate and update every preset at once:
 
@@ -150,7 +151,7 @@ find . -name "preset*.yaml" | xargs -I{} pre-commit validate-config {}
 find . -name "preset*.yaml" | xargs -I{} pre-commit autoupdate -c {}
 
 find . -name "preset*.yaml" | xargs -I{} prek validate-config {}
-find . -name "preset*.yaml" | xargs -I{} prek autoupdate -c {}
+find . -name "preset*.yaml" | xargs -I{} prek autoupdate --exclude-tag '*.dev*' -c {}
 ```
 
 ### Just Runner
