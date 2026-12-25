@@ -5,3 +5,8 @@ repos:
     hooks:
       - id: dotenv-linter
         description: "Checks the style of Dotenv files."
+  - repo: https://github.com/how0713/dotenv-guard
+    rev: v0.6.1
+    hooks:
+      - id: dotenv-guard
+        description: "Validate .env parity, inline types/enums/regex, and catch leaked secrets in .env.example."

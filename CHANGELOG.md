@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Enhancements
+
+- Add `dotenv-guard` to the `lang/env` preset, by @how0713.
+  Validates `.env` parity, inline types/enums/regex, and catches leaked secrets in `.env.example`.
+
 ## [0.9.2]
 
 ### Enhancements
