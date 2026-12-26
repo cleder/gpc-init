@@ -17,4 +17,5 @@ repos:
     hooks:
       - id: soloknuckle
         name: soloknuckle hygiene gate
+        category: experimental
         description: "Run Soloknuckle production-hygiene checks (secrets, forbidden patterns, lint/typecheck/tests, accessibility)."
