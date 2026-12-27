@@ -135,16 +135,27 @@ function relativeTo(root, file) {
   return f.replace(/^\.\//, '')
 }
 
-// Splits pytest arguments into the paths they select and the --ignore / --ignore-glob
-// exclusions among them.
-function ignoreRules(args) {
+// A path as pytest compares it: relative to the project root where it is inside, without "."
+// and ".." steps or a trailing slash.
+function normalPath(path, root = '') {
+  const prefix = root.replace(/\/+$/, '') + '/'
+  const local = root && path.startsWith(prefix) ? path.slice(prefix.length) : path
+  const parts = []
+  for (const part of local.split('/')) {
+    if (part === '..' && parts.length > 0) parts.pop()
+    else if (part !== '.' && part !== '') parts.push(part)
+  }
+  return (local.startsWith('/') ? '/' : '') + parts.join('/')
+}
+
+// Splits pytest arguments into the --ignore / --ignore-glob exclusions and everything else.
+function ignoreRules(args, root) {
   const rules = { paths: [], ignored: [], globs: [] }
-  const clean = (p) => p.replace(/^\.\//, '').replace(/\/+$/, '')
   for (let i = 0; i < args.length; i++) {
     const option = args[i].match(/^--ignore(-glob)?(?:=(.*))?$/s)
     if (!option) rules.paths.push(args[i])
     else {
-      const value = clean(option[2] ?? args[++i] ?? '')
+      const value = normalPath(option[2] ?? args[++i] ?? '', root)
       if (option[1]) rules.globs.push(value)
       else rules.ignored.push(value)
     }
@@ -165,10 +176,13 @@ function globToRegExp(glob) {
 // Is `file` under one of mutmut's test selection entries (a directory, a file, or a node id)
 // and not ignored? As in pytest, an entry is collected even if ignored itself, so only the
 // paths below it can exclude the file.
-function inSelection(file, selection, pytestArgs = []) {
+function inSelection(file, selection, pytestArgs = [], root = '') {
   const f = file.replace(/^\.\//, '')
-  const { paths, ignored, globs } = ignoreRules([...pytestArgs, ...selection])
-  const patterns = globs.map(globToRegExp)
+  // Only the selection names paths: what is left of pytestArgs includes option values.
+  const extra = ignoreRules(pytestArgs, root)
+  const { paths, ignored, globs } = ignoreRules(selection, root)
+  ignored.push(...extra.ignored)
+  const patterns = [...globs, ...extra.globs].map(globToRegExp)
   const isIgnored = (path) => ignored.includes(path) || patterns.some((r) => r.test(path))
   const parts = f.split('/')
   return paths.some((entry) => {
@@ -676,8 +690,8 @@ source_file and test_file are paths relative to the project root (tests/unit/tes
   const proposed = analyses.filter(
     (a) => a.outcome === 'missing_test' && a.test_code && a.test_file,
   )
-  configProblems = proposed.filter((a) => !inSelection(a.test_file, testSelection, pytestArgs)).map((a) => a.mutant_name)
-  actionable = proposed.filter((a) => inSelection(a.test_file, testSelection, pytestArgs))
+  configProblems = proposed.filter((a) => !inSelection(a.test_file, testSelection, pytestArgs, project)).map((a) => a.mutant_name)
+  actionable = proposed.filter((a) => inSelection(a.test_file, testSelection, pytestArgs, project))
 
   const counts = {}
   for (const a of analyses) counts[a.outcome] = (counts[a.outcome] || 0) + 1

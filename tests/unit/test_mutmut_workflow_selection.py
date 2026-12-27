@@ -19,15 +19,16 @@ def _in_selection(
     file: str,
     selection: list[str],
     pytest_args: list[str] | None = None,
+    root: str = "",
 ) -> bool:
     assert NODE
     source = WORKFLOW.read_text(encoding="utf-8")
     functions = re.findall(
-        r"^function (?:ignoreRules|globToRegExp|inSelection)\(.*?\n}\n",
+        r"^function (?:normalPath|ignoreRules|globToRegExp|inSelection)\(.*?\n}\n",
         source,
         re.MULTILINE | re.DOTALL,
     )
-    call = json.dumps([file, selection, pytest_args or []])
+    call = json.dumps([file, selection, pytest_args or [], root])
     script = "".join(functions) + f"console.log(inSelection(...{call}))"
     result = subprocess.run(  # noqa: S603
         [NODE, "-e", script],
@@ -83,6 +84,36 @@ def test_a_test_file_pytest_still_collects_is_in_the_selection(
 def test_the_value_of_an_ignore_option_is_not_a_selected_path() -> None:
     assert not _in_selection(
         "tests/slow/test_x.py", ["tests/unit", "--ignore", "tests/slow"]
+    )
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--deselect", "tests/slow/test_x.py"],
+        ["--confcutdir", "tests"],
+        ["-k", "tests"],
+    ],
+)
+def test_the_value_of_an_extra_argument_is_not_a_selected_path(
+    options: list[str],
+) -> None:
+    assert not _in_selection("tests/slow/test_x.py", ["tests/unit"], options)
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--ignore=/work/project/tests/slow",
+        "--ignore=tests/unit/../slow",
+        "--ignore-glob=/work/project/tests/slow*",
+    ],
+)
+def test_an_ignored_path_is_matched_however_it_is_written(option: str) -> None:
+    assert not _in_selection(
+        "tests/slow/test_x.py", ["tests/"], [option], "/work/project"
     )
 
 
