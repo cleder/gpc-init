@@ -69,6 +69,11 @@ for f in root.joinpath("tests").rglob("*.py"):
 local = {m for m in imported if (root / m).is_dir() or (root / (m + ".py")).is_file()}
 print(json.dumps({"selection": selection, "missing_also_copy": sorted(local - copied)}))`
 
+// One word of a shell command: a project or interpreter path may hold spaces.
+function shq(word) {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`
+}
+
 // Throws unless `parts` hold exactly the names in `expected`, each once. Used for every
 // split of a list that agents relay (cache hits vs. to-analyse, per-function analyses).
 function assertPartition(step, expected, parts) {
@@ -292,7 +297,7 @@ const RECORD_SCHEMA = {
 // refuses any request that differs from what was signed, whatever the difference.
 function helperCommand(project, pythonBin, command, request) {
   const body = JSON.stringify(request)
-  return `  cd ${project} && ${pythonBin} ${HELPER} ${command} --root . <<'JSON'
+  return `  cd ${shq(project)} && ${shq(pythonBin)} ${HELPER} ${command} --root . <<'JSON'
 #fnv1a32 ${fnv1a32([body])}
 ${body}
 JSON`
@@ -446,7 +451,7 @@ const discovery = await runMutmut(
 
 Step 1 — Run mutmut. Never skip this: "mutmut results" alone only reads stale data and
   reports no survivors when nothing has run.
-  cd ${project} && ${mutmutBin} run
+  cd ${shq(project)} && ${shq(mutmutBin)} run
   Record the command's exit code as run_exit_code. Do not retry or hide a failure: report
   a non-zero exit code as it is.`,
   'discover',
@@ -525,7 +530,7 @@ Mutants (all of them need one entry in "analyses", none may be left out):
 ${names.map((n) => `  ${n}  [${noTestsAtStart.has(n) ? 'no tests: no test reaches this function' : 'survived'}]`).join('\n')}
 
 STEP 1 — See each diff:
-  cd ${project} && ${mutmutBin} show "<mutant name>"
+  cd ${shq(project)} && ${shq(mutmutBin)} show "<mutant name>"
 
 STEP 2 — Identify the source file:
   The mutant name encodes the source module. Examples:
@@ -564,9 +569,9 @@ STEP 5 — For every missing_test, with or without a rule, find the test file:
   this function lives outside it, say so in mutation_summary and still name that file:
   the workflow will report it as a configuration problem.
   Search by the source module name (replace <module> with the last segment of the module path):
-    find ${project}/tests -name "test_<module>*.py" 2>/dev/null | head -5
+    find ${shq(project)}/tests -name "test_<module>*.py" 2>/dev/null | head -5
   Or broader if nothing found:
-    find ${project} -name "test_<module>*.py" -not -path "*/.venv/*" -not -path "*/venv/*" | head -5
+    find ${shq(project)} -name "test_<module>*.py" -not -path "*/.venv/*" -not -path "*/venv/*" | head -5
   Pick the best match. If none exists, choose a sensible location inside the selection
   (e.g. tests/unit/test_<module>.py).
   Read the test file to understand the existing structure, fixtures, and naming style.
@@ -699,7 +704,7 @@ Instructions
      the selected tests twice in one process.
    - One behaviour per test, named for the scenario, arrange/act/assert, no branches; use
      parametrize for variations, with one rule docstring for the whole parametrized test.
-4. Run: cd ${project} && ${pytestBin} ${testFile} -x -q
+4. Run: cd ${shq(project)} && ${shq(pytestBin)} ${shq(testFile)} -x -q
    The tests MUST PASS against the original (unmutated) code.
    If a test fails to collect (syntax/import error), fix it.
    If a test fails at runtime, the test logic is wrong — revise it once, then skip it
@@ -760,9 +765,9 @@ if (targeted.length > 0) {
       `Re-run only the mutants of the functions that just got new tests, in ${project}.
 
 Steps:
-  1. cd ${project} && rm -f mutants/mutmut-stats.json
+  1. cd ${shq(project)} && rm -f mutants/mutmut-stats.json
      (without this, mutmut does not map the new tests to their functions)
-  2. cd ${project} && ${mutmutBin} run ${targetedGlobs.map((g) => `"${g}"`).join(' ')}
+  2. cd ${shq(project)} && ${shq(mutmutBin)} run ${targetedGlobs.map((g) => `"${g}"`).join(' ')}
      Record the command's exit code as run_exit_code; report a non-zero code as it is.`,
       'verify:targeted',
     )
@@ -773,8 +778,8 @@ Steps:
       `Run mutmut from scratch in ${project}.
 
 Steps:
-  1. cd ${project} && rm -rf mutants
-  2. cd ${project} && ${mutmutBin} run
+  1. cd ${shq(project)} && rm -rf mutants
+  2. cd ${shq(project)} && ${shq(mutmutBin)} run
      Record the command's exit code as run_exit_code; report a non-zero code as it is.`,
       'verify:fresh',
     )
