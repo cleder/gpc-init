@@ -8,6 +8,16 @@ All notable changes to this project will be documented in this file.
 
 - Add `soloknuckle` (experimental) to the `js` preset, by @z99wE.
 
+### Fixes
+
+- The `mutmut-kill-survivors` workflow works on projects with thousands of mutants: it no longer asks agents to copy every mutant name, which stopped the run in Discover.
+  `scripts/mutmut_state.py` reads `mutmut results` itself, keeps the full lists in `.mutmut-run/` and answers with counts and the names of the current batch.
+  A later pass takes the mutants that had no turn yet, so it gets past those whose result is not stored, and a miscopied snapshot request or reply is asked for again without re-running mutmut.
+- `mutmut-kill-survivors` saves a pass whose new tests expired an earlier verdict, counts no attempt when Verify fails, and quotes paths which hold spaces.
+- `scripts/mutmut_state.py` runs on Python 3.11, keeps verdicts when the Python version changes and stores no home directory name.
+  Verdicts stored before this change are analysed once more.
+- `max_mutants_per_pass` now defaults to 50 instead of no limit.
+
 ## [0.9.2]
 
 ### Enhancements

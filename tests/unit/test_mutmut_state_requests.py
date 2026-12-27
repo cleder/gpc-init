@@ -8,12 +8,10 @@ FN1 = "pkg.mod.x_fn__mutmut_1"
 
 
 @pytest.fixture
-def payload(state: Any) -> dict[str, Any]:
+def payload() -> dict[str, Any]:
     """Return a valid record request."""
     return {
         "mutmut_version": "3.8.1",
-        "gaps": [FN1],
-        "gaps_checksum": state.ms.fnv1a32([FN1]),
         "analyses": [
             {
                 "mutant": FN1,
@@ -27,11 +25,13 @@ def payload(state: Any) -> dict[str, Any]:
         "config_problems": [],
         "unanalyzed": [],
         "verify_ok": True,
-        "status": {FN1: "killed"},
+        "verified": True,
     }
 
 
 def _record(state: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    state.snapshot("start", {FN1: "survived"})
+    state.snapshot("fresh", {FN1: "killed"})
     out: dict[str, Any] = state.ms.run_command(
         "record",
         state.root,
@@ -52,8 +52,6 @@ def test_a_valid_record_request_is_accepted(
     [
         ("verify_ok", "false"),
         ("verify_ok", 1),
-        ("gaps", "pkg.mod.x_fn__mutmut_1"),
-        ("gaps", [1]),
         ("analyses", "none"),
         ("analyses", ["not an object"]),
         ("written", "all"),
@@ -61,8 +59,7 @@ def test_a_valid_record_request_is_accepted(
         ("write_failures", []),
         ("config_problems", [None]),
         ("unanalyzed", {}),
-        ("status", {FN1: None}),
-        ("status", [FN1]),
+        ("verified", "yes"),
         ("mutmut_version", 3),
     ],
 )
@@ -105,14 +102,12 @@ def test_an_analysis_with_a_bad_field_is_refused(
         _record(state, payload)
 
 
-def test_a_triage_request_needs_a_list_of_names(state: Any) -> None:
-    with pytest.raises(state.ms.StateError, match="gaps"):
-        state.ms.run_command(
-            "triage",
-            state.root,
-            {"mutmut_version": "3.8.1", "gaps": [FN1, 2], "gaps_checksum": 1},
-            today="2026-11-25",
-        )
+@pytest.mark.parametrize("field", ["label", "mutmut"])
+def test_a_snapshot_request_needs_its_fields(state: Any, field: str) -> None:
+    payload = {"label": "start", "mutmut": "true"}
+    del payload[field]
+    with pytest.raises(state.ms.StateError, match=field):
+        state.command("snapshot", **payload)
 
 
 def _signed(state: Any, body: str) -> str:

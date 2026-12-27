@@ -6,9 +6,16 @@ The workflow's agents propose tests and verdicts; this script decides what count
 as an attempt, which mutants are parked, which stay known and which reopen. It is
 plain deterministic code with a small JSON-in/JSON-out command line::
 
-    mutmut_state.py triage  < request   split the unkilled mutants
-    mutmut_state.py record  < request   count attempts, park, persist, summarise
-    mutmut_state.py migrate < request   one-off: .mutmut-equivalents.json -> v2
+    mutmut_state.py snapshot < request   read ``mutmut results`` into a file
+    mutmut_state.py triage   < request   split the unkilled mutants
+    mutmut_state.py record   < request   count attempts, park, persist, summarise
+    mutmut_state.py migrate  < request   one-off: .mutmut-equivalents.json -> v2
+
+A project can have thousands of mutants, more than an agent can copy. So the
+helper reads mutmut's results itself and keeps the full lists in ``.mutmut-run/``;
+a response carries counts and only the names of this pass's batch. Mutants that
+had fewer turns in a batch go first, so those whose result is not stored cannot
+keep the others waiting; the turns are counted in ``.mutmut-analysis/.turns.json``.
 
 A request is a line ``#fnv1a32 <n>`` followed by one line of JSON. ``n`` is the
 checksum of that JSON text, so a request an agent retyped differently is refused
@@ -21,37 +28,64 @@ rests on with their hashes. Any change to those reopens the mutant. The budgets
 (``max_attempts_per_mutant``, ``max_mutants_per_pass``) live in
 ``[tool.mutmut-workflow]`` and are not part of the key.
 
+Next to this file, ``mutmut_keys.py`` holds what records are keyed on and
+``mutmut_relay.py`` what passes between the helper, mutmut and the agents.
+
 Exits 0 on success and 1 on a bad request, printing ``{"error": ...}``.
 """
 
 import argparse
-import ast
-import hashlib
 import json
+import os
 import re
 import sys
-import tomllib
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+from mutmut_keys import (
+    Context,
+    MutantRef,
+    StateError,
+    blob_hash,
+    config_hash,
+    fnv1a32,
+    function_hash,
+    load_context,
+    mutant_sort_key,
+    parse_mutant,
+)
+from mutmut_relay import (
+    GAP_STATUSES,
+    RUN_DIR,
+    brief_summary,
+    decode_request,
+    find_contradictions,
+    gap_names,
+    is_strings,
+    load_snapshot,
+    read_field,
+    read_string_map,
+    read_strings,
+    require,
+    signed_list,
+    signed_reply,
+    snapshot_path,
+    snapshot_reply,
+    take_snapshot,
+)
+
+# The keys and the request checksum are part of the helper's interface.
+__all__ = ["config_hash", "fnv1a32"]
+
 STATE_DIR = ".mutmut-analysis"
 V1_FILE = ".mutmut-equivalents.json"
 STATE_VERSION = 2
-DEFAULT_MAX_ATTEMPTS = 2
-GAP_STATUSES = ("survived", "no tests")
-# Settings that choose which tests run, not which mutants exist.
-TEST_SELECTION_KEYS = frozenset(
-    {"pytest_add_cli_args_test_selection", "pytest_add_cli_args", "tests_dir"},
-)
-CLASS_SEPARATOR = "ǁ"
-FNV_OFFSET = 0x811C9DC5
-FNV_PRIME = 0x01000193
-MASK_32 = 0xFFFFFFFF
-MUTANT = re.compile(r"^(?P<module>.+)\.(?P<base>[^.]+)__mutmut_(?P<number>\d+)$")
-SIGNATURE = re.compile(r"^#fnv1a32 (?P<sum>\d+)\n")
+# The dot keeps it apart from the per-module files: no module name starts with one.
+TURNS_FILE = ".turns.json"
 CITATION = re.compile(r"(?P<path>[\w@~./+-]+\.\w+):(?P<line>\d+)")
 
 OUTCOMES = ("suspected_bug", "dead_code", "test_design", "equivalent", "missing_test")
@@ -63,152 +97,6 @@ LISTS = (
     "deferred",
     "to_analyze",
 )
-
-
-class StateError(Exception):
-    """The request or the stored state cannot be used."""
-
-
-# ─── hashing and parsing ──────────────────────────────────────────────────────
-
-
-def fnv1a32(names: Iterable[str]) -> int:
-    """Return FNV-1a 32 over the UTF-8 bytes of the sorted names joined by newlines."""
-    value = FNV_OFFSET
-    for byte in "\n".join(sorted(names)).encode():
-        value = ((value ^ byte) * FNV_PRIME) & MASK_32
-    return value
-
-
-def blob_hash(path: Path) -> str:
-    """Return the git blob hash of a file, as ``git hash-object`` prints it."""
-    data = path.read_bytes()
-    header = f"blob {len(data)}\0".encode()
-    return hashlib.sha1(header + data, usedforsecurity=False).hexdigest()
-
-
-@dataclass(frozen=True)
-class MutantRef:
-    """The parts of a mutmut mutant name."""
-
-    module: str
-    class_name: str | None
-    function: str
-    number: int
-
-
-def parse_mutant(name: str) -> MutantRef:
-    """Split ``pkg.mod.x_fn__mutmut_3`` or ``pkg.mod.xǁClassǁfn__mutmut_3``."""
-    match = MUTANT.match(name)
-    if match is None:
-        raise _not_a_mutant(name)
-    base, number = match["base"], int(match["number"])
-    if base.startswith(f"x{CLASS_SEPARATOR}"):
-        _, class_name, *function = base.split(CLASS_SEPARATOR)
-        return MutantRef(
-            match["module"], class_name, CLASS_SEPARATOR.join(function), number
-        )
-    if base.startswith("x_"):
-        return MutantRef(match["module"], None, base[2:], number)
-    raise _not_a_mutant(name)
-
-
-def _not_a_mutant(name: str) -> StateError:
-    return StateError(f"not a mutmut mutant name: {name}")
-
-
-def mutant_sort_key(name: str) -> tuple[str, str, str, int]:
-    """Order mutants by module, class, function and mutant number."""
-    ref = parse_mutant(name)
-    return (ref.module, ref.class_name or "", ref.function, ref.number)
-
-
-def _scope(tree: ast.Module, class_name: str | None) -> list[ast.stmt]:
-    """Return the statements a function is looked up in: the module or one class."""
-    if class_name is None:
-        return tree.body
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == class_name:
-            return node.body
-    return []
-
-
-def function_hash(source: str, class_name: str | None, function: str) -> str | None:
-    """Hash one function's syntax tree, so layout and comments do not matter."""
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return None
-    for node in _scope(tree, class_name):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
-            node.name == function
-        ):
-            return hashlib.sha256(ast.dump(node).encode()).hexdigest()
-    return None
-
-
-def config_hash(config: Mapping[str, Any]) -> str:
-    """Hash the mutation settings, leaving out the test selection."""
-    kept = {k: v for k, v in config.items() if k not in TEST_SELECTION_KEYS}
-    text = json.dumps(kept, sort_keys=True, default=str)
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-# ─── settings and context ─────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class Settings:
-    """The workflow's budgets."""
-
-    max_attempts: int = DEFAULT_MAX_ATTEMPTS
-    max_mutants_per_pass: int | None = None
-
-
-@dataclass(frozen=True)
-class Context:
-    """Everything a decision depends on besides the mutants themselves."""
-
-    root: Path
-    mutmut_version: str
-    today: str
-    settings: Settings
-    config_hash: str
-
-
-def _is_positive_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value > 0
-
-
-def _positive(table: Mapping[str, Any], key: str) -> int | None:
-    value = table.get(key)
-    if value is None:
-        return None
-    if not _is_positive_int(value):
-        msg = f"[tool.mutmut-workflow] {key} must be a positive integer"
-        raise StateError(msg)
-    return cast("int", value)
-
-
-def load_context(root: Path, *, mutmut_version: str, today: str) -> Context:
-    """Read the budgets and the mutation settings from ``pyproject.toml``."""
-    path = root / "pyproject.toml"
-    tool: dict[str, Any] = {}
-    if path.is_file():
-        tool = tomllib.loads(path.read_text(encoding="utf-8")).get("tool", {})
-    workflow = tool.get("mutmut-workflow", {})
-    settings = Settings(
-        max_attempts=_positive(workflow, "max_attempts_per_mutant")
-        or DEFAULT_MAX_ATTEMPTS,
-        max_mutants_per_pass=_positive(workflow, "max_mutants_per_pass"),
-    )
-    return Context(
-        root=root,
-        mutmut_version=mutmut_version,
-        today=today,
-        settings=settings,
-        config_hash=config_hash(tool.get("mutmut", {})),
-    )
 
 
 # ─── records and storage ──────────────────────────────────────────────────────
@@ -246,6 +134,28 @@ def load_records(root: Path, module: str) -> list[Record]:
     return [Record(**item) for item in data["records"]]
 
 
+def _anonymise(root: Path, value: object) -> object:
+    """
+    Take the project and home directories out of every string of a record.
+
+    Agents write free text, and it can quote paths on their machine.
+    """
+    if isinstance(value, dict):
+        return {key: _anonymise(root, item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_anonymise(root, item) for item in value]
+    if not isinstance(value, str):
+        return value
+    for base in {root.absolute(), root.resolve()}:
+        value = value.replace(f"{base}{os.sep}", "")
+    home = str(Path.home())
+    if home == os.sep:
+        return value
+    # Whole path components only: /home/al is not part of /home/alice.
+    pattern = rf"(?<![\w.-]){re.escape(home)}(?![\w-]|\.\w)"
+    return re.sub(pattern, "~", value)
+
+
 def _save_records(root: Path, module: str, records: list[Record]) -> None:
     path = _state_path(root, module)
     if not records:
@@ -256,7 +166,8 @@ def _save_records(root: Path, module: str, records: list[Record]) -> None:
         "version": STATE_VERSION,
         "module": module,
         "records": [
-            asdict(r) for r in sorted(records, key=lambda r: mutant_sort_key(r.mutant))
+            _anonymise(root, asdict(r))
+            for r in sorted(records, key=lambda r: mutant_sort_key(r.mutant))
         ],
     }
     path.write_text(
@@ -287,8 +198,31 @@ def current_function_hash(ctx: Context, ref: MutantRef) -> str | None:
 
 
 def _resolve(ctx: Context, name: str) -> Path:
-    path = Path(name)
+    path = Path(name).expanduser()
     return path if path.is_absolute() else ctx.root / path
+
+
+def _portable(ctx: Context, name: str) -> str:
+    """Write a path relative to the project, or else to the home directory."""
+    path = Path(name).expanduser()
+    if not path.is_absolute():
+        return name
+    root = ctx.root.resolve()
+    # The cited path may reach the project through a link.
+    for candidate in (path, path.resolve()):
+        if candidate.is_relative_to(root):
+            return candidate.relative_to(root).as_posix()
+    if path.is_relative_to(Path.home()):
+        return f"~/{path.relative_to(Path.home()).as_posix()}"
+    return name
+
+
+def _portable_text(ctx: Context, text: str) -> str:
+    """Rewrite the paths cited as ``path:line`` in a piece of evidence."""
+    return CITATION.sub(
+        lambda m: f"{_portable(ctx, m['path'])}:{m['line']}",
+        text,
+    )
 
 
 def _unchanged(ctx: Context, name: str, recorded: str) -> bool:
@@ -308,6 +242,26 @@ def is_current(ctx: Context, record: Record, current_hash: str | None) -> bool:
         _unchanged(ctx, name, recorded)
         for name, recorded in record.dependencies.items()
     )
+
+
+def _load_turns(root: Path) -> dict[str, int]:
+    """Return how many batches each unkilled mutant has been in."""
+    path = root / STATE_DIR / TURNS_FILE
+    if not path.is_file():
+        return {}
+    return cast("dict[str, int]", json.loads(path.read_text(encoding="utf-8")))
+
+
+def _count_turns(ctx: Context, run: "Run", batch: list[str]) -> None:
+    """Count the batch's turn, forgetting the mutants that are no longer unkilled."""
+    turns = Counter(_load_turns(ctx.root))
+    turns.update(batch)
+    unkilled = set(run.gaps) - set(_killed(run, run.gaps))
+    kept = {name: count for name, count in turns.items() if name in unkilled}
+    path = ctx.root / STATE_DIR / TURNS_FILE
+    path.parent.mkdir(exist_ok=True)
+    text = json.dumps(kept, indent=2, sort_keys=True) + "\n"
+    path.write_text(text, encoding="utf-8")
 
 
 class Store:
@@ -384,8 +338,10 @@ def _triage(store: Store, gaps: Iterable[str]) -> Triage:
             candidates.append(name)
         else:
             getattr(result, record.status).append(name)
-    limit = store.ctx.settings.max_mutants_per_pass
-    cut = len(candidates) if limit is None else limit
+    # A stable sort: mutants with equal turns keep their order.
+    turns = _load_turns(store.ctx.root)
+    candidates.sort(key=lambda name: turns.get(name, 0))
+    cut = store.ctx.settings.max_mutants_per_pass
     result.to_analyze = candidates[:cut]
     result.deferred = candidates[cut:]
     return result
@@ -459,7 +415,7 @@ def _dependencies(
     if missing:
         msg = f"depends_on names files that do not exist: {', '.join(missing)}"
         raise StateError(msg)
-    return {p: blob_hash(_resolve(ctx, p)) for p in paths}
+    return {_portable(ctx, p): blob_hash(_resolve(ctx, p)) for p in paths}
 
 
 def _new_record(ctx: Context, analysis: Analysis, key: str) -> Record:
@@ -470,7 +426,7 @@ def _new_record(ctx: Context, analysis: Analysis, key: str) -> Record:
         mutmut_version=ctx.mutmut_version,
         config_hash=ctx.config_hash,
         last_reason=analysis.reason,
-        evidence=list(analysis.evidence),
+        evidence=[_portable_text(ctx, e) for e in analysis.evidence],
         summary=analysis.summary,
         business_rule=analysis.business_rule.strip(),
         source=analysis.source.strip(),
@@ -570,6 +526,8 @@ class _Pass:
         name = analysis.mutant
         if name in self.run.config_problems:
             self.findings.config_problems.add(name)
+        elif not self.run.verify_ok:
+            self.findings.unresolved.add(name)
         elif name in self.run.write_failures:
             self._attempt(analysis, key, self.run.write_failures[name])
         else:
@@ -578,7 +536,7 @@ class _Pass:
     def _verified(self, analysis: Analysis, key: str) -> None:
         """Judge a mutant a test was written for by what Verify saw."""
         name = analysis.mutant
-        if name not in self.run.written or not self.run.verify_ok:
+        if name not in self.run.written:
             self.findings.unresolved.add(name)
             return
         outcome = self.run.status.get(name)
@@ -613,14 +571,20 @@ def _records_with(store: Store, gaps: list[str], status: str) -> list[Record]:
     return [r for r in found if r is not None and r.status == status]
 
 
-def record(ctx: Context, run: Run) -> dict[str, Any]:
-    """Count the pass, update the state files and return the summary."""
+def record(ctx: Context, run: Run, sent: Triage | None = None) -> dict[str, Any]:
+    """
+    Count the pass, update the state files and return the summary.
+
+    ``sent`` is the split the pass worked from. The tests the pass wrote can
+    expire a verdict, so splitting again may not give the same batch.
+    """
     store = Store(ctx)
-    split = _triage(store, run.gaps)
+    split = sent or _triage(store, run.gaps)
     _validate_counts(split.to_analyze, run)
     findings = _Pass(store, run).apply()
     summary = _summary(store, run, split, findings)
     store.flush()
+    _count_turns(ctx, run, split.to_analyze)
     return summary
 
 
@@ -727,6 +691,59 @@ def migrate_v1(ctx: Context) -> tuple[int, int]:
     return (migrated, dropped)
 
 
+def _batch_path(root: Path) -> Path:
+    return root / RUN_DIR / "batch.json"
+
+
+def _save_batch(root: Path, split: Triage) -> None:
+    _batch_path(root).write_text(json.dumps(asdict(split)), encoding="utf-8")
+
+
+def _load_batch(root: Path) -> Triage | None:
+    """Return the batch this pass's triage sent out, if there was one."""
+    path = _batch_path(root)
+    if not path.is_file():
+        return None
+    return Triage(**json.loads(path.read_text(encoding="utf-8")))
+
+
+def _triage_reply(ctx: Context) -> dict[str, Any]:
+    start = load_snapshot(ctx.root, "start")
+    split = triage(ctx, gap_names(start))
+    _save_batch(ctx.root, split)
+    no_tests = [n for n in split.to_analyze if start[n] == "no tests"]
+    return {
+        "gaps": len(gap_names(start)),
+        "to_analyze": signed_list(split.to_analyze),
+        "no_tests": signed_list(no_tests),
+        "counts": {name: len(getattr(split, name)) for name in LISTS},
+    }
+
+
+def _record_reply(ctx: Context, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Record the pass from the request and the snapshots, and write the summary."""
+    start = load_snapshot(ctx.root, "start")
+    gaps = gap_names(start)
+    status = {name: start[name] for name in gaps}
+    targeted: dict[str, str] = {}
+    fresh: dict[str, str] = {}
+    if read_field(payload, "verified", bool):
+        fresh = load_snapshot(ctx.root, "fresh")
+        # A pass that wrote no test has no targeted run.
+        if snapshot_path(ctx.root, "targeted").is_file():
+            targeted = load_snapshot(ctx.root, "targeted")
+        status = {n: fresh.get(n, "missing from the fresh run") for n in gaps}
+    run = _run_from(payload, gaps, status)
+    sent = _load_batch(ctx.root)
+    batch = set((sent or triage(ctx, gaps)).to_analyze)
+    summary = record(ctx, run, sent)
+    summary["new_gaps"] = sorted(set(gap_names(fresh)) - set(gaps), key=mutant_sort_key)
+    summary["contradictions"] = find_contradictions(run.written, targeted, fresh)
+    path = ctx.root / RUN_DIR / "summary.json"
+    path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return signed_reply(brief_summary(summary, batch), len(gaps))
+
+
 # ─── command line ─────────────────────────────────────────────────────────────
 
 
@@ -743,61 +760,9 @@ ANALYSIS_STRINGS = (
 ANALYSIS_LISTS = ("evidence", "depends_on")
 
 
-def _require(ok: object, message: str) -> None:
-    if not ok:
-        raise StateError(message)
-
-
-def _is_kind(value: object, kind: type) -> bool:
-    """Return whether the value has the type; a bool is not an int here."""
-    if kind is int:
-        return isinstance(value, int) and not isinstance(value, bool)
-    return isinstance(value, kind)
-
-
-def _is_strings(value: object) -> bool:
-    return isinstance(value, list) and all(isinstance(v, str) for v in value)
-
-
-def _is_string_map(value: object) -> bool:
-    if not isinstance(value, dict):
-        return False
-    return _is_strings(list(value)) and _is_strings(list(value.values()))
-
-
-def _field[T](payload: Mapping[str, Any], key: str, kind: type[T]) -> T:
-    """Return a request field of one type, or raise naming the field."""
-    _require(key in payload, f"missing field: {key}")
-    value = payload[key]
-    _require(_is_kind(value, kind), f"field {key} must be a {kind.__name__}")
-    return value
-
-
-def _strings(value: object, key: str) -> list[str]:
-    _require(_is_strings(value), f"field {key} must be a list of strings")
-    return cast("list[str]", value)
-
-
-def _string_map(value: object, key: str) -> dict[str, str]:
-    _require(_is_string_map(value), f"field {key} must be an object of strings")
-    return cast("dict[str, str]", value)
-
-
-def _checked(payload: Mapping[str, Any], key: str) -> list[str]:
-    names = _strings(_field(payload, key, list), key)
-    if fnv1a32(names) != _field(payload, f"{key}_checksum", int):
-        msg = f"checksum mismatch for {key}: the relayed list differs from its source"
-        raise StateError(msg)
-    return names
-
-
-def _listed(names: list[str]) -> dict[str, Any]:
-    return {"names": names, "checksum": fnv1a32(names)}
-
-
 def _analysis_from(item: object) -> Analysis:
     """Build one analysis from a request entry, refusing anything unexpected."""
-    _require(isinstance(item, dict), "field analyses must contain objects")
+    require(isinstance(item, dict), "field analyses must contain objects")
     try:
         analysis = Analysis(**cast("dict[str, Any]", item))
     except TypeError as error:
@@ -805,29 +770,33 @@ def _analysis_from(item: object) -> Analysis:
         raise StateError(msg) from error
     for key in ANALYSIS_STRINGS:
         message = f"analysis field {key} must be a string"
-        _require(isinstance(getattr(analysis, key), str), message)
+        require(isinstance(getattr(analysis, key), str), message)
     for key in ANALYSIS_LISTS:
         message = f"analysis field {key} must be a list of strings"
-        _require(_is_strings(getattr(analysis, key)), message)
+        require(is_strings(getattr(analysis, key)), message)
     return analysis
 
 
-def _run_from(payload: Mapping[str, Any]) -> Run:
+def _run_from(
+    payload: Mapping[str, Any],
+    gaps: list[str],
+    status: dict[str, str],
+) -> Run:
     return Run(
-        gaps=_checked(payload, "gaps"),
-        analyses=[_analysis_from(a) for a in _field(payload, "analyses", list)],
-        written=_strings(_field(payload, "written", list), "written"),
-        write_failures=_string_map(
-            _field(payload, "write_failures", dict),
+        gaps=gaps,
+        analyses=[_analysis_from(a) for a in read_field(payload, "analyses", list)],
+        written=read_strings(read_field(payload, "written", list), "written"),
+        write_failures=read_string_map(
+            read_field(payload, "write_failures", dict),
             "write_failures",
         ),
-        config_problems=_strings(
-            _field(payload, "config_problems", list),
+        config_problems=read_strings(
+            read_field(payload, "config_problems", list),
             "config_problems",
         ),
-        unanalyzed=_strings(_field(payload, "unanalyzed", list), "unanalyzed"),
-        verify_ok=_field(payload, "verify_ok", bool),
-        status=_string_map(_field(payload, "status", dict), "status"),
+        unanalyzed=read_strings(read_field(payload, "unanalyzed", list), "unanalyzed"),
+        verify_ok=read_field(payload, "verify_ok", bool),
+        status=status,
     )
 
 
@@ -839,13 +808,16 @@ def run_command(
     today: str,
 ) -> dict[str, Any]:
     """Run one command on a decoded request and return the decoded response."""
-    version = _field(payload, "mutmut_version", str)
+    version = read_field(payload, "mutmut_version", str)
     ctx = load_context(root, mutmut_version=version, today=today)
+    if command == "snapshot":
+        label = read_field(payload, "label", str)
+        mutmut = read_field(payload, "mutmut", str)
+        return snapshot_reply(take_snapshot(root, label, mutmut))
     if command == "triage":
-        split = triage(ctx, _checked(payload, "gaps"))
-        return {name: _listed(getattr(split, name)) for name in LISTS}
+        return _triage_reply(ctx)
     if command == "record":
-        return record(ctx, _run_from(payload))
+        return _record_reply(ctx, payload)
     if command == "migrate":
         migrated, dropped = migrate_v1(ctx)
         return {"migrated": migrated, "dropped": dropped}
@@ -853,25 +825,10 @@ def run_command(
     raise StateError(msg)
 
 
-def decode_request(text: str) -> dict[str, Any]:
-    """Check the request's checksum line and decode its JSON body."""
-    match = SIGNATURE.match(text)
-    if match is None:
-        msg = "request checksum missing: the first line must be '#fnv1a32 <number>'"
-        raise StateError(msg)
-    body = text[match.end() :].rstrip("\n")
-    if fnv1a32([body]) != int(match["sum"]):
-        msg = "request checksum mismatch: the request was altered in transit"
-        raise StateError(msg)
-    request = json.loads(body)
-    _require(isinstance(request, dict), "the request must be a JSON object")
-    return cast("dict[str, Any]", request)
-
-
 def main(argv: list[str] | None = None) -> int:
     """Read a JSON request on stdin, print the JSON response."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    parser.add_argument("command", choices=["triage", "record", "migrate"])
+    parser.add_argument("command", choices=["snapshot", "triage", "record", "migrate"])
     parser.add_argument("--root", type=Path, default=Path.cwd())
     args = parser.parse_args(argv)
     try:

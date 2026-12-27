@@ -1,6 +1,8 @@
 """Fixtures shared by the tests of scripts/mutmut_state.py."""
 
 import importlib.util
+import sys
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -37,6 +39,8 @@ max_attempts_per_mutant = 2
 @pytest.fixture(scope="session")
 def ms() -> ModuleType:
     """Load scripts/mutmut_state.py, which is not an importable package."""
+    # Running the script puts its directory on the path; loading it by file does not.
+    sys.path.insert(0, str(SCRIPT.parent))
     spec = importlib.util.spec_from_file_location("mutmut_state", SCRIPT)
     assert spec
     assert spec.loader
@@ -75,6 +79,28 @@ class StateHarness:
         """Bind the helper module and the project it runs against."""
         self.ms = ms
         self.root = root
+
+    def command(self, command: str, **payload: object) -> dict[str, Any]:
+        """Run one command of the helper's command line interface."""
+        out: dict[str, Any] = self.ms.run_command(
+            command,
+            self.root,
+            {"mutmut_version": "3.8.1", **payload},
+            today="2026-11-25",
+        )
+        return out
+
+    def snapshot(self, label: str, statuses: Mapping[str, str]) -> dict[str, Any]:
+        """Snapshot a fake ``mutmut results`` that reports these statuses."""
+        lines = "".join(f"    {name}: {status}\n" for name, status in statuses.items())
+        (self.root / "results.txt").write_text(lines, encoding="utf-8")
+        mutmut = self.root / "fake-mutmut"
+        mutmut.write_text(
+            f"#!{sys.executable}\nprint(open('results.txt').read(), end='')\n",
+            encoding="utf-8",
+        )
+        mutmut.chmod(0o755)
+        return self.command("snapshot", label=label, mutmut=str(mutmut))
 
     def ctx(self, version: str = "3.8.1") -> Any:
         """Return the helper's context for this project."""

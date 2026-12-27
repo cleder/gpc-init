@@ -19,9 +19,6 @@ const PROJECT = typeof args === 'string' && args.trim() ? args.trim() : null
 // mutants it names, and deleting mutants/mutmut-stats.json makes it map new tests.
 const MIN_MUTMUT = [3, 8, 1]
 
-// Statuses `mutmut results` prints for a mutant that no test killed.
-const GAP_STATUSES = ['survived', 'no tests']
-
 // ─── Deterministic helpers ────────────────────────────────────────────────────
 // Agents run commands and relay their output; this code decides what that output means.
 
@@ -39,8 +36,8 @@ function utf8Bytes(text) {
   return out
 }
 
-// FNV-1a 32 over the UTF-8 bytes of the sorted names joined by "\n". LIST_SNIPPET computes the
-// same value in Python. There is no `crypto` in the workflow sandbox, hence a checksum this small.
+// FNV-1a 32 over the UTF-8 bytes of the sorted names joined by "\n", as the state helper
+// computes it. There is no `crypto` in the workflow sandbox, hence a checksum this small.
 // Sorting by UTF-16 unit equals Python's sort by code point for names outside the astral planes.
 function fnv1a32(names) {
   let h = 0x811c9dc5
@@ -49,22 +46,6 @@ function fnv1a32(names) {
   }
   return h
 }
-
-// Reads `mutmut results --all true` on stdin and prints every status group with its
-// count, sorted names and checksum. The agent relays this JSON; verifyListing checks it.
-const LIST_SNIPPET = String.raw`import sys, re, json
-def fnv(names):
-    h = 0x811c9dc5
-    for b in "\n".join(sorted(names)).encode():
-        h = ((h ^ b) * 0x01000193) & 0xffffffff
-    return h
-by = {}
-for line in sys.stdin:
-    m = re.match(r"^\s+(\S+__mutmut_\d+): (.+?)\s*$", line)
-    if m:
-        by.setdefault(m.group(2), []).append(m.group(1))
-groups = [{"status": s, "count": len(n), "checksum": fnv(n), "names": sorted(n)} for s, n in sorted(by.items())]
-print(json.dumps({"total": sum(g["count"] for g in groups), "groups": groups}))`
 
 // Prints the test selection and the repo-root modules the tests import but mutmut would
 // not copy into mutants/ (neither a source path, nor tests/, nor an also_copy entry).
@@ -88,36 +69,12 @@ for f in root.joinpath("tests").rglob("*.py"):
 local = {m for m in imported if (root / m).is_dir() or (root / (m + ".py")).is_file()}
 print(json.dumps({"selection": selection, "missing_also_copy": sorted(local - copied)}))`
 
-// Throws unless one group's count, uniqueness and checksum match its names.
-function verifyGroup(step, g) {
-  if (g.names.length !== g.count) {
-    throw new Error(`${step}: status "${g.status}" claims ${g.count} mutants but lists ${g.names.length}; the relayed list is incomplete.`)
-  }
-  if (new Set(g.names).size !== g.names.length) {
-    throw new Error(`${step}: status "${g.status}" lists a mutant twice.`)
-  }
-  if (fnv1a32(g.names) !== g.checksum) {
-    throw new Error(`${step}: checksum mismatch for status "${g.status}"; the relayed list differs from the command output.`)
-  }
-}
-
-// Throws unless every group checks out and the groups add up to the reported total.
-function verifyListing(step, listing) {
-  for (const g of listing.groups) verifyGroup(step, g)
-  const sum = listing.groups.reduce((acc, g) => acc + g.count, 0)
-  if (sum !== listing.total) {
-    throw new Error(`${step}: groups add up to ${sum} mutants but the listing reports ${listing.total}.`)
-  }
-}
-
-function namesWith(listing, statuses) {
-  return listing.groups.filter((g) => statuses.includes(g.status)).flatMap((g) => g.names)
-}
-
-function statusByName(listing) {
-  const map = new Map()
-  for (const g of listing.groups) for (const n of g.names) map.set(n, g.status)
-  return map
+// One word of a shell command: a project or interpreter path may hold spaces. A leading "~/"
+// stays outside the quotes, where the shell still expands it.
+function shq(word) {
+  if (word.startsWith('~/') && word.length > 2) return `~/${shq(word.slice(2))}`
+  if (word === '~' || word === '~/') return word
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`
 }
 
 // Throws unless `parts` hold exactly the names in `expected`, each once. Used for every
@@ -193,12 +150,15 @@ function inSelection(file, selection) {
 // proves nothing by itself. Both the Discover and Verify agents must report that
 // "mutmut run" executed (exit 0) and that it produced mutants; anything else is a failure,
 // never a green result.
-function assertMutmutRan(step, report) {
+function assertRunCompleted(step, report) {
   if (report.run_exit_code !== 0) {
     throw new Error(
       `${step}: "mutmut run" exited with ${report.run_exit_code}; refusing to report results from a run that did not complete.`,
     )
   }
+}
+
+function assertMutantsProduced(step, report) {
   if (!(report.total > 0)) {
     throw new Error(
       `${step}: mutmut reported ${report.total} mutants, so it did not actually run; an empty survivor list is not a result.`,
@@ -206,11 +166,12 @@ function assertMutmutRan(step, report) {
   }
 }
 
-// The state helper (scripts/mutmut_state.py) owns keying, counting, parking, reopening,
-// ordering, deferral and the summary. Agents run it by exact command and relay its JSON;
-// this script checks what comes back.
+// The state helper (scripts/mutmut_state.py) reads mutmut's results and owns keying,
+// counting, parking, reopening, ordering, deferral and the summary. Agents run it by exact
+// command and relay its JSON; this script checks what comes back. A project can have
+// thousands of mutants, more than an agent can copy, so the helper keeps the full lists on
+// disk and returns counts and the names of this pass's batch only.
 const HELPER = 'scripts/mutmut_state.py'
-const TRIAGE_LISTS = ['equivalent', 'test_design', 'suspected_bug', 'parked', 'deferred', 'to_analyze']
 const OUTCOMES = ['suspected_bug', 'dead_code', 'test_design', 'equivalent', 'missing_test']
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
@@ -232,27 +193,24 @@ const PREFLIGHT_SCHEMA = {
   required: ['project', 'mutmut_bin', 'pytest_bin', 'python_bin', 'mutmut_version', 'test_selection', 'missing_also_copy'],
 }
 
-const LISTING_PROPERTIES = {
-  total: { type: 'number' },
-  groups: {
-    type: 'array',
-    items: {
-      type: 'object',
-      properties: {
-        status: { type: 'string' },
-        count: { type: 'number' },
-        checksum: { type: 'number' },
-        names: { type: 'array', items: { type: 'string' } },
-      },
-      required: ['status', 'count', 'checksum', 'names'],
-    },
-  },
+const COUNTS = { type: 'object', additionalProperties: { type: 'number' } }
+
+const RUN_SCHEMA = {
+  type: 'object',
+  properties: { run_exit_code: { type: 'number' } },
+  required: ['run_exit_code'],
 }
 
-const DISCOVERY_SCHEMA = {
+const SNAPSHOT_SCHEMA = {
   type: 'object',
-  properties: { run_exit_code: { type: 'number' }, ...LISTING_PROPERTIES },
-  required: ['run_exit_code', 'total', 'groups'],
+  properties: {
+    error: { type: 'string' },
+    total: { type: 'number' },
+    gaps: { type: 'number' },
+    counts: COUNTS,
+    checksum: { type: 'number' },
+  },
+  required: [],
 }
 
 const LISTED_NAMES = {
@@ -266,7 +224,10 @@ const TRIAGE_SCHEMA = {
   type: 'object',
   properties: {
     error: { type: 'string' },
-    ...Object.fromEntries(TRIAGE_LISTS.map((name) => [name, LISTED_NAMES])),
+    gaps: { type: 'number' },
+    to_analyze: LISTED_NAMES,
+    no_tests: LISTED_NAMES,
+    counts: COUNTS,
   },
   required: [],
 }
@@ -307,14 +268,6 @@ const WRITE_SCHEMA = {
   required: ['test_file', 'tests_written', 'mutants_targeted'],
 }
 
-const TARGETED_VERIFY_SCHEMA = {
-  type: 'object',
-  properties: { run_exit_code: { type: 'number' }, ...LISTING_PROPERTIES },
-  required: ['run_exit_code', 'total', 'groups'],
-}
-
-const FRESH_VERIFY_SCHEMA = TARGETED_VERIFY_SCHEMA
-
 const OBJECTS = { type: 'array', items: { type: 'object' } }
 const NAMES = { type: 'array', items: { type: 'string' } }
 
@@ -322,10 +275,14 @@ const RECORD_SCHEMA = {
   type: 'object',
   properties: {
     error: { type: 'string' },
+    gaps: { type: 'number' },
+    checksum: { type: 'number' },
+    counts: COUNTS,
+    new_gaps: NAMES,
+    contradictions: OBJECTS,
     killed: NAMES,
     equivalent: OBJECTS,
     parked: OBJECTS,
-    deferred: NAMES,
     suspected_bugs: OBJECTS,
     dead_code: OBJECTS,
     test_design: OBJECTS,
@@ -342,18 +299,24 @@ const RECORD_SCHEMA = {
 // quoted heredoc, so the shell leaves every character alone. An agent that relays it has to
 // copy it, and agents shorten what they copy, so the first line signs the second: the helper
 // refuses any request that differs from what was signed, whatever the difference.
-function helperPrompt(project, pythonBin, command, request) {
+function helperCommand(project, pythonBin, command, request) {
   const body = JSON.stringify(request)
-  return `Run the state helper and report what it prints.
-
-The request below is two lines: a checksum line and one line of JSON. The checksum covers
-that JSON line exactly, so copy BOTH lines character for character: do not shorten, reorder,
-reformat or summarise anything, even a long list. The helper refuses any difference.
-
-  cd ${project} && ${pythonBin} ${HELPER} ${command} --root . <<'JSON'
+  return `  cd ${shq(project)} && ${shq(pythonBin)} ${HELPER} ${command} --root . <<'JSON'
 #fnv1a32 ${fnv1a32([body])}
 ${body}
-JSON
+JSON`
+}
+
+const COPY_RULE = `The request is two lines: a checksum line and one line of JSON. The checksum covers
+that JSON line exactly, so copy BOTH lines character for character: do not shorten, reorder,
+reformat or summarise anything. The helper refuses any difference.`
+
+function helperPrompt(project, pythonBin, command, request) {
+  return `Run the state helper and report what it prints.
+
+${COPY_RULE}
+
+${helperCommand(project, pythonBin, command, request)}
 
 Its stdout is one JSON object. Copy it into the result exactly as printed: do not drop,
 reorder, merge or edit any name, count, checksum or text. If it prints {"error": ...}
@@ -362,7 +325,8 @@ reorder, merge or edit any name, count, checksum or text. If it prints {"error":
 
 // A refused request writes nothing, so asking again is safe. Retry with the reason: most
 // refusals are a relay that was not copied exactly.
-async function callHelper(step, command, request, schema) {
+// "check" returns why a reply is unusable, or nothing; such a reply is asked for again too.
+async function callHelper(step, command, request, { schema, check = () => '' }) {
   const attempts = 3
   let note = ''
   let error = ''
@@ -371,16 +335,52 @@ async function callHelper(step, command, request, schema) {
       helperPrompt(project, pythonBin, command, request) + note,
       { schema, phase: step, label: `${command}:${attempt}` },
     )
-    if (!result.error) return result
-    error = result.error
+    error = result.error || check(result)
+    if (!error) return result
     log(`${step}: the helper refused attempt ${attempt} of ${attempts}: ${error}`)
     note = `
 
 Your previous attempt was refused with: ${error}
-The request above is correct as printed. A refusal means it was not copied exactly, so copy
-the checksum line and the whole JSON line again, character for character, and run it again.`
+The request above is correct as printed. A refusal means something was not copied exactly, so
+copy the checksum line and the whole JSON line again, character for character, run it again,
+and copy what it prints exactly.`
   }
   throw new Error(`${step}: the state helper refused the request ${attempts} times: ${error}`)
+}
+
+function checkSnapshot(reply) {
+  return fnv1a32([`${reply.total} ${reply.gaps}`]) === reply.checksum
+    ? ''
+    : 'total and gaps do not match the checksum: they were not copied exactly'
+}
+
+function checkTriage(reply) {
+  const bad = ['to_analyze', 'no_tests'].find(
+    (name) => !reply[name] || fnv1a32(reply[name].names) !== reply[name].checksum,
+  )
+  if (bad) return `the "${bad}" list is missing or its checksum does not match its names`
+  return reply.counts ? '' : '"counts" is missing'
+}
+
+// Whether the counts of a record reply were copied exactly.
+function countsIntact(reply) {
+  const signed = Object.entries(reply.counts || {}).map(([key, count]) => `${key}=${count}`)
+  return fnv1a32([...signed, `gaps=${reply.gaps}`]) === reply.checksum
+}
+
+// Run mutmut, then have the helper read its results into the snapshot "label". The two are
+// separate agent calls, so a refused snapshot request is retried without running mutmut again.
+async function runMutmut(step, label, steps, agentLabel) {
+  const run = await agent(steps, { schema: RUN_SCHEMA, phase: step, label: agentLabel })
+  assertRunCompleted(step, run)
+  const snapshot = await callHelper(
+    step,
+    'snapshot',
+    { mutmut_version: mutmutVersionText, label, mutmut: mutmutBin },
+    { schema: SNAPSHOT_SCHEMA, check: checkSnapshot },
+  )
+  assertMutantsProduced(step, snapshot)
+  return snapshot
 }
 
 // ─── Phase 0: Preflight ───────────────────────────────────────────────────────
@@ -394,6 +394,7 @@ const preflight = await agent(
 
 ${PROJECT ? `Project directory: ${PROJECT}` : `Step 0 — Detect the project root: git rev-parse --show-toplevel`}
 Use it as <project>. Run every later command from <project>.
+Report as project the absolute path that "pwd" prints there.
 
 Step 1 — Find the mutmut and pytest binaries (use the first that exists):
   <project>/.venv/bin/mutmut, <project>/venv/bin/mutmut, then "which mutmut"
@@ -451,7 +452,8 @@ if (preflight.random_order === 'failed') {
   log('Preflight: no random-order plugin installed; order dependence was not checked.')
 }
 
-const project = PROJECT || preflight.project
+// Agents return absolute paths, so a "~" path is replaced by the one Preflight saw.
+const project = PROJECT && !PROJECT.startsWith('~') ? PROJECT : preflight.project
 const mutmutBin = preflight.mutmut_bin
 const pytestBin = preflight.pytest_bin
 const pythonBin = preflight.python_bin
@@ -462,38 +464,28 @@ const testSelection = preflight.test_selection
 
 phase('Discover')
 
-// The listing command: its stdout carries the counts and checksums the script verifies.
-const listCommand = `cd ${project} && ${mutmutBin} results --all true 2>/dev/null | python3 -c '${LIST_SNIPPET}'`
-
-const discovery = await agent(
-  `You are a mutation testing assistant. Run mutmut for real and list its results.
+const discovery = await runMutmut(
+  'Discover',
+  'start',
+  `You are a mutation testing assistant. Run mutmut for real.
 
 Step 1 — Run mutmut. Never skip this: "mutmut results" alone only reads stale data and
   reports no survivors when nothing has run.
-  cd ${project} && ${mutmutBin} run
+  cd ${shq(project)} && ${shq(mutmutBin)} run
   Record the command's exit code as run_exit_code. Do not retry or hide a failure: report
-  a non-zero exit code as it is.
-
-Step 2 — List the results (only after step 1):
-  ${listCommand}
-  Its stdout is one JSON object with "total" and "groups". Copy it into total and groups
-  exactly as printed: do not drop, reorder, merge or edit any name, count or checksum.`,
-  { schema: DISCOVERY_SCHEMA, phase: 'Discover' },
+  a non-zero exit code as it is.`,
+  'discover',
 )
 
-assertMutmutRan('Discover', discovery)
-verifyListing('Discover', discovery)
-
 // A mutant no test killed is a gap: "survived" ran and passed, "no tests" never ran.
-const gaps = namesWith(discovery, GAP_STATUSES).sort()
-const noTestsAtStart = new Set(namesWith(discovery, ['no tests']))
+const gapCount = discovery.gaps
 
-if (gaps.length === 0) {
+if (gapCount === 0) {
   log(`No surviving mutants out of ${discovery.total} — mutation score is 100%.`)
   return { status: 'complete', started_with: 0, killed: [], still_surviving: [] }
 }
 
-log(`Found ${gaps.length} unkilled mutants (${gaps.length - noTestsAtStart.size} survived, ${noTestsAtStart.size} with no tests) in ${project}`)
+log(`Found ${gapCount} unkilled mutants out of ${discovery.total} in ${project}: ${JSON.stringify(discovery.counts)}`)
 
 
 // ─── Phase 2: Triage ──────────────────────────────────────────────────────────
@@ -506,29 +498,20 @@ phase('Triage')
 const triaged = await callHelper(
   'Triage',
   'triage',
-  { mutmut_version: mutmutVersionText, gaps, gaps_checksum: fnv1a32(gaps) },
-  TRIAGE_SCHEMA,
+  { mutmut_version: mutmutVersionText },
+  // Triage changes no count, so a miscopied list can be asked for again.
+  { schema: TRIAGE_SCHEMA, check: checkTriage },
 )
 
-for (const name of TRIAGE_LISTS) {
-  const listed = triaged[name]
-  if (!listed || fnv1a32(listed.names) !== listed.checksum) {
-    throw new Error(`Triage: the "${name}" list is missing or its checksum does not match its names.`)
-  }
-}
-assertPartition('Triage', gaps, TRIAGE_LISTS.flatMap((name) => triaged[name].names))
-
-// The helper's order (module, function, mutant number) is kept: it is the stable order
-// the pass budget cuts at.
+// The helper's order is kept: fewest turns first, then module, function and mutant number.
 const toAnalyze = triaged.to_analyze.names
+const noTestsAtStart = new Set(triaged.no_tests.names)
 
 log(
-  `Triage: ${toAnalyze.length} to analyse  |  ${triaged.equivalent.names.length} equivalent  |  ` +
-  `${triaged.test_design.names.length} test design  |  ${triaged.suspected_bug.names.length} suspected bug  |  ` +
-  `${triaged.parked.names.length} parked  |  ${triaged.deferred.names.length} deferred`,
+  `Triage: ${toAnalyze.length} to analyse  |  ${triaged.counts.equivalent} equivalent  |  ` +
+  `${triaged.counts.test_design} test design  |  ${triaged.counts.suspected_bug} suspected bug  |  ` +
+  `${triaged.counts.parked} parked  |  ${triaged.counts.deferred} deferred`,
 )
-
-const statusAtStart = statusByName(discovery)
 
 let analyses = []
 let unanalyzed = []
@@ -560,7 +543,7 @@ Mutants (all of them need one entry in "analyses", none may be left out):
 ${names.map((n) => `  ${n}  [${noTestsAtStart.has(n) ? 'no tests: no test reaches this function' : 'survived'}]`).join('\n')}
 
 STEP 1 — See each diff:
-  cd ${project} && ${mutmutBin} show "<mutant name>"
+  cd ${shq(project)} && ${shq(mutmutBin)} show "<mutant name>"
 
 STEP 2 — Identify the source file:
   The mutant name encodes the source module. Examples:
@@ -599,9 +582,9 @@ STEP 5 — For every missing_test, with or without a rule, find the test file:
   this function lives outside it, say so in mutation_summary and still name that file:
   the workflow will report it as a configuration problem.
   Search by the source module name (replace <module> with the last segment of the module path):
-    find ${project}/tests -name "test_<module>*.py" 2>/dev/null | head -5
+    find ${shq(project)}/tests -name "test_<module>*.py" 2>/dev/null | head -5
   Or broader if nothing found:
-    find ${project} -name "test_<module>*.py" -not -path "*/.venv/*" -not -path "*/venv/*" | head -5
+    find ${shq(project)} -name "test_<module>*.py" -not -path "*/.venv/*" -not -path "*/venv/*" | head -5
   Pick the best match. If none exists, choose a sensible location inside the selection
   (e.g. tests/unit/test_<module>.py).
   Read the test file to understand the existing structure, fixtures, and naming style.
@@ -620,18 +603,18 @@ source_file and test_file are paths relative to the project root (tests/unit/tes
   )).filter(Boolean)
 
   // An analysis that does not cover exactly its function's mutants is an analysis failure:
-  // nothing from it is used, and its mutants are retried next run.
+  // nothing from it is used, and its mutants come round again.
   const analyzedKeys = new Set(analysisRuns.map((r) => r.key))
   for (const [key, names] of byFunction) {
     if (!analyzedKeys.has(key)) {
       unanalyzed.push(...names)
-      log(`Analysis of ${key} did not return; its ${names.length} mutant(s) are retried next run.`)
+      log(`Analysis of ${key} did not return; its ${names.length} mutant(s) have another turn after the mutants still waiting for one.`)
     }
   }
   for (const { key, names, run } of analysisRuns) {
     if (!run) {
       unanalyzed.push(...names)
-      log(`Analysis of ${key} failed; its ${names.length} mutant(s) are retried next run.`)
+      log(`Analysis of ${key} failed; its ${names.length} mutant(s) have another turn after the mutants still waiting for one.`)
       continue
     }
     try {
@@ -643,7 +626,7 @@ source_file and test_file are paths relative to the project root (tests/unit/tes
       })))
     } catch (err) {
       unanalyzed.push(...names)
-      log(`${err.message} Its ${names.length} mutant(s) are retried next run.`)
+      log(`${err.message} Its ${names.length} mutant(s) have another turn after the mutants still waiting for one.`)
     }
   }
 
@@ -734,7 +717,7 @@ Instructions
      the selected tests twice in one process.
    - One behaviour per test, named for the scenario, arrange/act/assert, no branches; use
      parametrize for variations, with one rule docstring for the whole parametrized test.
-4. Run: cd ${project} && ${pytestBin} ${testFile} -x -q
+4. Run: cd ${shq(project)} && ${shq(pytestBin)} ${shq(testFile)} -x -q
    The tests MUST PASS against the original (unmutated) code.
    If a test fails to collect (syntax/import error), fix it.
    If a test fails at runtime, the test logic is wrong — revise it once, then skip it
@@ -780,13 +763,8 @@ Instructions
 // A Verify that fails or whose lists do not check out counts nothing: the pass is still
 // recorded (verdicts are kept, no attempt is counted) and says why.
 
-const verify = {
-  ok: true,
-  error: null,
-  status: Object.fromEntries(gaps.map((n) => [n, statusAtStart.get(n)])),
-  newGaps: [],
-  contradictions: [],
-}
+// "verified" says the fresh run happened; the helper then takes every status from it.
+const verify = { ok: true, verified: false, error: null }
 
 if (targeted.length > 0) {
   phase('Verify')
@@ -794,54 +772,32 @@ if (targeted.length > 0) {
   try {
     const targetedGlobs = [...new Set(targeted.map((n) => `${functionKey(n)}__mutmut_*`))].sort()
 
-    const targetedRun = await agent(
+    await runMutmut(
+      'Verify',
+      'targeted',
       `Re-run only the mutants of the functions that just got new tests, in ${project}.
 
 Steps:
-  1. cd ${project} && rm -f mutants/mutmut-stats.json
+  1. cd ${shq(project)} && rm -f mutants/mutmut-stats.json
      (without this, mutmut does not map the new tests to their functions)
-  2. cd ${project} && ${mutmutBin} run ${targetedGlobs.map((g) => `"${g}"`).join(' ')}
-     Record the command's exit code as run_exit_code; report a non-zero code as it is.
-  3. ${listCommand}
-     Its stdout is one JSON object with "total" and "groups". Copy it into total and groups
-     exactly as printed: do not drop, reorder, merge or edit any name, count or checksum.`,
-      { schema: TARGETED_VERIFY_SCHEMA, phase: 'Verify', label: 'verify:targeted' },
+  2. cd ${shq(project)} && ${shq(mutmutBin)} run ${targetedGlobs.map((g) => `"${g}"`).join(' ')}
+     Record the command's exit code as run_exit_code; report a non-zero code as it is.`,
+      'verify:targeted',
     )
 
-    assertMutmutRan('Verify (targeted)', targetedRun)
-    verifyListing('Verify (targeted)', targetedRun)
-
-    const targetedStatus = statusByName(targetedRun)
-
-    const freshRun = await agent(
-      `Run mutmut from scratch in ${project} and list the results.
+    await runMutmut(
+      'Verify',
+      'fresh',
+      `Run mutmut from scratch in ${project}.
 
 Steps:
-  1. cd ${project} && rm -rf mutants
-  2. cd ${project} && ${mutmutBin} run
-     Record the command's exit code as run_exit_code; report a non-zero code as it is.
-  3. ${listCommand}
-     Its stdout is one JSON object with "total" and "groups". Copy it into total and groups
-     exactly as printed: do not drop, reorder, merge or edit any name, count or checksum.`,
-      { schema: FRESH_VERIFY_SCHEMA, phase: 'Verify', label: 'verify:fresh' },
+  1. cd ${shq(project)} && rm -rf mutants
+  2. cd ${shq(project)} && ${shq(mutmutBin)} run
+     Record the command's exit code as run_exit_code; report a non-zero code as it is.`,
+      'verify:fresh',
     )
 
-    assertMutmutRan('Verify (fresh)', freshRun)
-    verifyListing('Verify (fresh)', freshRun)
-
-    // Per mutant, from the fresh run alone: the helper counts "killed" only if mutmut says so.
-    const freshStatus = statusByName(freshRun)
-    verify.status = Object.fromEntries(gaps.map((n) => [n, freshStatus.get(n) || 'missing from the fresh run']))
-    const gapSet = new Set(gaps)
-    verify.newGaps = namesWith(freshRun, GAP_STATUSES).filter((n) => !gapSet.has(n)).sort()
-
-    // The targeted run and the fresh run must agree on what the new tests killed.
-    verify.contradictions = targeted
-      .filter((n) => targetedStatus.get(n) === 'killed' && freshStatus.get(n) !== 'killed')
-      .map((n) => ({ name: n, targeted: 'killed', fresh: freshStatus.get(n) || 'missing' }))
-    if (verify.contradictions.length > 0) {
-      log(`${verify.contradictions.length} mutant(s) were killed in the targeted run but not in the fresh run; the fresh run wins.`)
-    }
+    verify.verified = true
   } catch (err) {
     verify.ok = false
     verify.error = err.message
@@ -864,8 +820,6 @@ const recorded = await callHelper(
   'record',
   {
     mutmut_version: mutmutVersionText,
-    gaps,
-    gaps_checksum: fnv1a32(gaps),
     analyses: analyses.map((a) => ({
       mutant: a.mutant_name,
       outcome: a.outcome,
@@ -883,33 +837,52 @@ const recorded = await callHelper(
     config_problems: configProblems,
     unanalyzed,
     verify_ok: verify.ok,
-    status: verify.status,
+    verified: verify.verified,
   },
-  RECORD_SCHEMA,
+  { schema: RECORD_SCHEMA },
 )
 
 
+const fullSummary = `${project}/.mutmut-run/summary.json`
+
+// The pass is saved by now and recording it again would count its attempts twice, so a reply
+// that was not copied exactly is left out, not asked for again.
+if (!countsIntact(recorded)) {
+  const warning = `The pass is saved, but its summary was not copied exactly. Read ${fullSummary}.`
+  log(warning)
+  return {
+    status: 'complete',
+    started_with: gapCount,
+    tests_written: totalWritten,
+    warning,
+    full_summary: fullSummary,
+    verify_error: verify.error,
+  }
+}
+
 // Every unkilled mutant ends up killed, still surviving or in another state, exactly once.
-assertPartition('Record', gaps, [
-  ...recorded.killed,
-  ...recorded.still_surviving,
-  ...recorded.other.map((o) => o.mutant),
-])
+const { counts, checksum, ...summary } = recorded
+if (counts.killed + counts.still_surviving + counts.other !== recorded.gaps) {
+  throw new Error(`Record: the summary does not account for all ${recorded.gaps} unkilled mutants.`)
+}
+if (counts.contradictions > 0) {
+  log(`${counts.contradictions} mutant(s) were killed in the targeted run but not in the fresh run; the fresh run wins.`)
+}
 
 log(
-  `Started: ${gaps.length}  |  Killed: ${recorded.killed.length}  |  Parked: ${recorded.parked.length}  |  ` +
-  `Equivalent: ${recorded.equivalent.length}  |  Suspected bugs: ${recorded.suspected_bugs.length}  |  ` +
-  `Dead code: ${recorded.dead_code.length}  |  ` +
-  `Deferred: ${recorded.deferred.length}  |  ` +
-  `Still unkilled: ${recorded.still_surviving.length}`,
+  `Started: ${recorded.gaps}  |  Killed: ${counts.killed}  |  Parked: ${counts.parked}  |  ` +
+  `Equivalent: ${counts.equivalent}  |  Suspected bugs: ${counts.suspected_bugs}  |  ` +
+  `Dead code: ${counts.dead_code}  |  ` +
+  `Deferred: ${counts.deferred}  |  ` +
+  `Still unkilled: ${counts.still_surviving}`,
 )
 
 return {
   status: 'complete',
-  started_with: gaps.length,
+  started_with: recorded.gaps,
   tests_written: totalWritten,
-  ...recorded,
-  new_gaps: verify.newGaps,
-  contradictions: verify.contradictions,
+  ...summary,
+  counts,
+  full_summary: fullSummary,
   verify_error: verify.error,
 }
