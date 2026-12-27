@@ -47,6 +47,7 @@ def test_a_snapshot_answers_with_counts_and_no_names(state: Any) -> None:
         "total": 1001,
         "gaps": 2,
         "counts": {"caught by type check": 999, "no tests": 1, "survived": 1},
+        "checksum": state.ms.fnv1a32(["1001 2"]),
     }
 
 
@@ -142,3 +143,51 @@ def test_a_new_pass_forgets_the_previous_fresh_run(state: Any) -> None:
 
     with pytest.raises(state.ms.StateError, match="fresh"):
         _record(state, unanalyzed=[FN1], verified=True)
+
+
+def test_a_mutmut_that_cannot_be_started_is_refused(state: Any) -> None:
+    with pytest.raises(state.ms.StateError, match="could not run mutmut"):
+        state.command("snapshot", label="start", mutmut="/no/such/mutmut")
+
+
+def test_the_next_pass_takes_mutants_that_had_no_turn_yet(state: Any) -> None:
+    statuses = dict.fromkeys(MANY, "survived")
+    state.snapshot("start", statuses)
+    dead = [{"mutant": name, "outcome": "dead_code"} for name in MANY[:49]]
+    _record(state, analyses=dead, unanalyzed=[MANY[49]])
+
+    state.snapshot("start", statuses)
+    out = state.command("triage")
+
+    assert out["to_analyze"]["names"] == MANY[50:100]
+
+
+def test_mutants_come_round_again_when_all_had_a_turn(
+    pyproject: str, state: Any
+) -> None:
+    (state.root / "pyproject.toml").write_text(
+        pyproject + "max_mutants_per_pass = 1\n", encoding="utf-8"
+    )
+    batches = []
+
+    for _ in range(3):
+        state.snapshot("start", {FN1: "survived", FN2: "survived"})
+        batch = state.command("triage")["to_analyze"]["names"]
+        batches.append(batch)
+        _record(state, unanalyzed=batch)
+
+    assert batches == [[FN1], [FN2], [FN1]]
+
+
+def test_a_killed_mutant_loses_its_past_turns(pyproject: str, state: Any) -> None:
+    (state.root / "pyproject.toml").write_text(
+        pyproject + "max_mutants_per_pass = 1\n", encoding="utf-8"
+    )
+    state.snapshot("start", {FN1: "survived"})
+    _record(state, unanalyzed=[FN1])
+    state.snapshot("start", {FN1: "killed", FN2: "survived"})
+    _record(state, unanalyzed=[FN2])
+
+    state.snapshot("start", {FN1: "survived", FN2: "survived"})
+
+    assert state.command("triage")["to_analyze"]["names"] == [FN1]

@@ -142,12 +142,15 @@ function inSelection(file, selection) {
 // proves nothing by itself. Both the Discover and Verify agents must report that
 // "mutmut run" executed (exit 0) and that it produced mutants; anything else is a failure,
 // never a green result.
-function assertMutmutRan(step, report) {
+function assertRunCompleted(step, report) {
   if (report.run_exit_code !== 0) {
     throw new Error(
       `${step}: "mutmut run" exited with ${report.run_exit_code}; refusing to report results from a run that did not complete.`,
     )
   }
+}
+
+function assertMutantsProduced(step, report) {
   if (!(report.total > 0)) {
     throw new Error(
       `${step}: mutmut reported ${report.total} mutants, so it did not actually run; an empty survivor list is not a result.`,
@@ -184,16 +187,22 @@ const PREFLIGHT_SCHEMA = {
 
 const COUNTS = { type: 'object', additionalProperties: { type: 'number' } }
 
+const RUN_SCHEMA = {
+  type: 'object',
+  properties: { run_exit_code: { type: 'number' } },
+  required: ['run_exit_code'],
+}
+
 const SNAPSHOT_SCHEMA = {
   type: 'object',
   properties: {
-    run_exit_code: { type: 'number' },
     error: { type: 'string' },
     total: { type: 'number' },
     gaps: { type: 'number' },
     counts: COUNTS,
+    checksum: { type: 'number' },
   },
-  required: ['run_exit_code'],
+  required: [],
 }
 
 const LISTED_NAMES = {
@@ -305,35 +314,10 @@ reorder, merge or edit any name, count, checksum or text. If it prints {"error":
 (exit code 1), report only that text as "error". Do not fix anything.`
 }
 
-// Run mutmut, then have the helper read its results into the snapshot "label".
-function mutmutPrompt(steps, label) {
-  const request = { mutmut_version: mutmutVersionText, label, mutmut: mutmutBin }
-  return `${steps}
-
-Then, only after that, have the state helper read the results.
-
-${COPY_RULE}
-
-${helperCommand(project, pythonBin, 'snapshot', request)}
-
-Its stdout is one JSON object: copy its fields into the result exactly as printed. If it
-prints {"error": ...} (exit code 1), report that text as "error". Do not fix anything.`
-}
-
-async function runMutmut(step, label, steps, agentLabel) {
-  const report = await agent(mutmutPrompt(steps, label), {
-    schema: SNAPSHOT_SCHEMA,
-    phase: step,
-    label: agentLabel,
-  })
-  if (report.error) throw new Error(`${step}: the state helper failed: ${report.error}`)
-  assertMutmutRan(step, report)
-  return report
-}
-
 // A refused request writes nothing, so asking again is safe. Retry with the reason: most
 // refusals are a relay that was not copied exactly.
-async function callHelper(step, command, request, schema) {
+// "check" returns why a reply is unusable, or nothing; such a reply is asked for again too.
+async function callHelper(step, command, request, schema, check = () => '') {
   const attempts = 3
   let note = ''
   let error = ''
@@ -342,16 +326,39 @@ async function callHelper(step, command, request, schema) {
       helperPrompt(project, pythonBin, command, request) + note,
       { schema, phase: step, label: `${command}:${attempt}` },
     )
-    if (!result.error) return result
-    error = result.error
+    error = result.error || check(result)
+    if (!error) return result
     log(`${step}: the helper refused attempt ${attempt} of ${attempts}: ${error}`)
     note = `
 
 Your previous attempt was refused with: ${error}
-The request above is correct as printed. A refusal means it was not copied exactly, so copy
-the checksum line and the whole JSON line again, character for character, and run it again.`
+The request above is correct as printed. A refusal means something was not copied exactly, so
+copy the checksum line and the whole JSON line again, character for character, run it again,
+and copy what it prints exactly.`
   }
   throw new Error(`${step}: the state helper refused the request ${attempts} times: ${error}`)
+}
+
+function checkSnapshot(reply) {
+  return fnv1a32([`${reply.total} ${reply.gaps}`]) === reply.checksum
+    ? ''
+    : 'total and gaps do not match the checksum: they were not copied exactly'
+}
+
+// Run mutmut, then have the helper read its results into the snapshot "label". The two are
+// separate agent calls, so a refused snapshot request is retried without running mutmut again.
+async function runMutmut(step, label, steps, agentLabel) {
+  const run = await agent(steps, { schema: RUN_SCHEMA, phase: step, label: agentLabel })
+  assertRunCompleted(step, run)
+  const snapshot = await callHelper(
+    step,
+    'snapshot',
+    { mutmut_version: mutmutVersionText, label, mutmut: mutmutBin },
+    SNAPSHOT_SCHEMA,
+    checkSnapshot,
+  )
+  assertMutantsProduced(step, snapshot)
+  return snapshot
 }
 
 // ─── Phase 0: Preflight ───────────────────────────────────────────────────────
