@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Enhancements
+
+- Add `soloknuckle` (experimental) to the `js` preset, by @z99wE.
+
 ### Fixes
 
 - The `mutmut-kill-survivors` workflow works on projects with thousands of mutants: it no longer asks agents to copy every mutant name, which stopped the run in Discover.
