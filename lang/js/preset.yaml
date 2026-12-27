@@ -12,3 +12,11 @@ repos:
       - id: oxlint
         verbose: true
         description: "oxlint is a linter for JavaScript and TypeScript codebases. It helps identify and fix common issues, enforce coding standards, and improve code quality."
+  - repo: https://github.com/z99wE/soloknuckle
+    rev: v1.3.6
+    hooks:
+      - id: soloknuckle
+        name: soloknuckle hygiene gate
+        category: experimental
+        description: "Run Soloknuckle production-hygiene gate: secret scanning, forbidden-pattern checks, plus the project's own lint, typecheck, tests and npm audit."
+        entry: npx --yes -p soloknuckle@1.3.6 soloknuckle check

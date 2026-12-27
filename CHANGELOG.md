@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Enhancements
+
+- Add `soloknuckle` (experimental) to the `js` preset, by @z99wE.
+
 ## [0.9.2]
 
 ### Enhancements
