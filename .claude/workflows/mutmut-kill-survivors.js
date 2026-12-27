@@ -317,7 +317,7 @@ reorder, merge or edit any name, count, checksum or text. If it prints {"error":
 // A refused request writes nothing, so asking again is safe. Retry with the reason: most
 // refusals are a relay that was not copied exactly.
 // "check" returns why a reply is unusable, or nothing; such a reply is asked for again too.
-async function callHelper(step, command, request, schema, check = () => '') {
+async function callHelper(step, command, request, { schema, check = () => '' }) {
   const attempts = 3
   let note = ''
   let error = ''
@@ -354,8 +354,7 @@ async function runMutmut(step, label, steps, agentLabel) {
     step,
     'snapshot',
     { mutmut_version: mutmutVersionText, label, mutmut: mutmutBin },
-    SNAPSHOT_SCHEMA,
-    checkSnapshot,
+    { schema: SNAPSHOT_SCHEMA, check: checkSnapshot },
   )
   assertMutantsProduced(step, snapshot)
   return snapshot
@@ -475,7 +474,7 @@ const triaged = await callHelper(
   'Triage',
   'triage',
   { mutmut_version: mutmutVersionText },
-  TRIAGE_SCHEMA,
+  { schema: TRIAGE_SCHEMA },
 )
 
 for (const name of ['to_analyze', 'no_tests']) {
@@ -822,7 +821,7 @@ const recorded = await callHelper(
     verify_ok: verify.ok,
     verified: verify.verified,
   },
-  RECORD_SCHEMA,
+  { schema: RECORD_SCHEMA },
 )
 
 
