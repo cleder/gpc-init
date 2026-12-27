@@ -66,8 +66,11 @@ def test_the_function_hash_is_the_same_on_every_python(ms: Any) -> None:
     )
 
 
-def test_the_helper_parses_on_python_3_11() -> None:
-    ast.parse(SCRIPT.read_text(encoding="utf-8"), feature_version=(3, 11))
+@pytest.mark.parametrize("name", ["mutmut_state", "mutmut_keys", "mutmut_relay"])
+def test_the_helper_parses_on_python_3_11(name: str) -> None:
+    source = SCRIPT.with_name(f"{name}.py").read_text(encoding="utf-8")
+
+    ast.parse(source, feature_version=(3, 11))
 
 
 @pytest.mark.parametrize("cited", ["{root}/lib/yaml.py", "lib/yaml.py"])

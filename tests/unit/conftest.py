@@ -39,6 +39,8 @@ max_attempts_per_mutant = 2
 @pytest.fixture(scope="session")
 def ms() -> ModuleType:
     """Load scripts/mutmut_state.py, which is not an importable package."""
+    # Running the script puts its directory on the path; loading it by file does not.
+    sys.path.insert(0, str(SCRIPT.parent))
     spec = importlib.util.spec_from_file_location("mutmut_state", SCRIPT)
     assert spec
     assert spec.loader

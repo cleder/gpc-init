@@ -28,51 +28,64 @@ rests on with their hashes. Any change to those reopens the mutant. The budgets
 (``max_attempts_per_mutant``, ``max_mutants_per_pass``) live in
 ``[tool.mutmut-workflow]`` and are not part of the key.
 
+Next to this file, ``mutmut_keys.py`` holds what records are keyed on and
+``mutmut_relay.py`` what passes between the helper, mutmut and the agents.
+
 Exits 0 on success and 1 on a bad request, printing ``{"error": ...}``.
 """
 
 import argparse
-import ast
-import hashlib
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tomllib
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
-T = TypeVar("T")
+from mutmut_keys import (
+    Context,
+    MutantRef,
+    StateError,
+    blob_hash,
+    config_hash,
+    fnv1a32,
+    function_hash,
+    load_context,
+    mutant_sort_key,
+    parse_mutant,
+)
+from mutmut_relay import (
+    GAP_STATUSES,
+    RUN_DIR,
+    brief_summary,
+    decode_request,
+    find_contradictions,
+    gap_names,
+    is_strings,
+    load_snapshot,
+    read_field,
+    read_string_map,
+    read_strings,
+    require,
+    signed_list,
+    signed_reply,
+    snapshot_path,
+    snapshot_reply,
+    take_snapshot,
+)
+
+# The keys and the request checksum are part of the helper's interface.
+__all__ = ["config_hash", "fnv1a32"]
+
 STATE_DIR = ".mutmut-analysis"
 V1_FILE = ".mutmut-equivalents.json"
 STATE_VERSION = 2
 # The dot keeps it apart from the per-module files: no module name starts with one.
 TURNS_FILE = ".turns.json"
-DEFAULT_MAX_ATTEMPTS = 2
-# Bounds the batch of names an agent has to copy.
-DEFAULT_MAX_MUTANTS = 50
-MAX_NEW_GAPS = 20
-# Snapshots of one pass; not state, so it ignores itself in git.
-RUN_DIR = ".mutmut-run"
-SNAPSHOTS = ("start", "targeted", "fresh")
-RESULT_LINE = re.compile(r"^\s+(\S+__mutmut_\d+): (.+?)\s*$")
-GAP_STATUSES = ("survived", "no tests")
-# Settings that choose which tests run, not which mutants exist.
-TEST_SELECTION_KEYS = frozenset(
-    {"pytest_add_cli_args_test_selection", "pytest_add_cli_args", "tests_dir"},
-)
-CLASS_SEPARATOR = "ǁ"
-FNV_OFFSET = 0x811C9DC5
-FNV_PRIME = 0x01000193
-MASK_32 = 0xFFFFFFFF
-MUTANT = re.compile(r"^(?P<module>.+)\.(?P<base>[^.]+)__mutmut_(?P<number>\d+)$")
-SIGNATURE = re.compile(r"^#fnv1a32 (?P<sum>\d+)\n")
 CITATION = re.compile(r"(?P<path>[\w@~./+-]+\.\w+):(?P<line>\d+)")
 
 OUTCOMES = ("suspected_bug", "dead_code", "test_design", "equivalent", "missing_test")
@@ -84,172 +97,6 @@ LISTS = (
     "deferred",
     "to_analyze",
 )
-
-
-class StateError(Exception):
-    """The request or the stored state cannot be used."""
-
-
-# ─── hashing and parsing ──────────────────────────────────────────────────────
-
-
-def fnv1a32(names: Iterable[str]) -> int:
-    """Return FNV-1a 32 over the UTF-8 bytes of the sorted names joined by newlines."""
-    value = FNV_OFFSET
-    for byte in "\n".join(sorted(names)).encode():
-        value = ((value ^ byte) * FNV_PRIME) & MASK_32
-    return value
-
-
-def blob_hash(path: Path) -> str:
-    """Return the git blob hash of a file, as ``git hash-object`` prints it."""
-    data = path.read_bytes()
-    header = f"blob {len(data)}\0".encode()
-    return hashlib.sha1(header + data, usedforsecurity=False).hexdigest()
-
-
-@dataclass(frozen=True)
-class MutantRef:
-    """The parts of a mutmut mutant name."""
-
-    module: str
-    class_name: str | None
-    function: str
-    number: int
-
-
-def parse_mutant(name: str) -> MutantRef:
-    """Split ``pkg.mod.x_fn__mutmut_3`` or ``pkg.mod.xǁClassǁfn__mutmut_3``."""
-    match = MUTANT.match(name)
-    if match is None:
-        raise _not_a_mutant(name)
-    base, number = match["base"], int(match["number"])
-    if base.startswith(f"x{CLASS_SEPARATOR}"):
-        _, class_name, *function = base.split(CLASS_SEPARATOR)
-        return MutantRef(
-            match["module"], class_name, CLASS_SEPARATOR.join(function), number
-        )
-    if base.startswith("x_"):
-        return MutantRef(match["module"], None, base[2:], number)
-    raise _not_a_mutant(name)
-
-
-def _not_a_mutant(name: str) -> StateError:
-    return StateError(f"not a mutmut mutant name: {name}")
-
-
-def mutant_sort_key(name: str) -> tuple[str, str, str, int]:
-    """Order mutants by module, class, function and mutant number."""
-    ref = parse_mutant(name)
-    return (ref.module, ref.class_name or "", ref.function, ref.number)
-
-
-def _scope(tree: ast.Module, class_name: str | None) -> list[ast.stmt]:
-    """Return the statements a function is looked up in: the module or one class."""
-    if class_name is None:
-        return tree.body
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == class_name:
-            return node.body
-    return []
-
-
-def _shape(value: object) -> object:
-    """
-    Describe a syntax tree without the fields that hold nothing.
-
-    ``ast.dump`` differs between Python versions, which add fields and change
-    whether empty ones are printed. Stored hashes must not.
-    """
-    if isinstance(value, ast.AST):
-        fields = (
-            (name, _shape(child))
-            for name, child in ast.iter_fields(value)
-            if child is not None and child != []
-        )
-        return (type(value).__name__, *fields)
-    if isinstance(value, list):
-        return [_shape(item) for item in value]
-    return value
-
-
-def function_hash(source: str, class_name: str | None, function: str) -> str | None:
-    """Hash one function's syntax tree, so layout and comments do not matter."""
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return None
-    for node in _scope(tree, class_name):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and (
-            node.name == function
-        ):
-            return hashlib.sha256(repr(_shape(node)).encode()).hexdigest()
-    return None
-
-
-def config_hash(config: Mapping[str, Any]) -> str:
-    """Hash the mutation settings, leaving out the test selection."""
-    kept = {k: v for k, v in config.items() if k not in TEST_SELECTION_KEYS}
-    text = json.dumps(kept, sort_keys=True, default=str)
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-# ─── settings and context ─────────────────────────────────────────────────────
-
-
-@dataclass(frozen=True)
-class Settings:
-    """The workflow's budgets."""
-
-    max_attempts: int = DEFAULT_MAX_ATTEMPTS
-    max_mutants_per_pass: int = DEFAULT_MAX_MUTANTS
-
-
-@dataclass(frozen=True)
-class Context:
-    """Everything a decision depends on besides the mutants themselves."""
-
-    root: Path
-    mutmut_version: str
-    today: str
-    settings: Settings
-    config_hash: str
-
-
-def _is_positive_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value > 0
-
-
-def _positive(table: Mapping[str, Any], key: str) -> int | None:
-    value = table.get(key)
-    if value is None:
-        return None
-    if not _is_positive_int(value):
-        msg = f"[tool.mutmut-workflow] {key} must be a positive integer"
-        raise StateError(msg)
-    return cast("int", value)
-
-
-def load_context(root: Path, *, mutmut_version: str, today: str) -> Context:
-    """Read the budgets and the mutation settings from ``pyproject.toml``."""
-    path = root / "pyproject.toml"
-    tool: dict[str, Any] = {}
-    if path.is_file():
-        tool = tomllib.loads(path.read_text(encoding="utf-8")).get("tool", {})
-    workflow = tool.get("mutmut-workflow", {})
-    settings = Settings(
-        max_attempts=_positive(workflow, "max_attempts_per_mutant")
-        or DEFAULT_MAX_ATTEMPTS,
-        max_mutants_per_pass=_positive(workflow, "max_mutants_per_pass")
-        or DEFAULT_MAX_MUTANTS,
-    )
-    return Context(
-        root=root,
-        mutmut_version=mutmut_version,
-        today=today,
-        settings=settings,
-        config_hash=config_hash(tool.get("mutmut", {})),
-    )
 
 
 # ─── records and storage ──────────────────────────────────────────────────────
@@ -844,53 +691,6 @@ def migrate_v1(ctx: Context) -> tuple[int, int]:
     return (migrated, dropped)
 
 
-# ─── snapshots of mutmut's results ────────────────────────────────────────────
-
-
-def _snapshot_path(root: Path, label: str) -> Path:
-    return root / RUN_DIR / f"{label}.json"
-
-
-def take_snapshot(root: Path, label: str, mutmut: str) -> dict[str, str]:
-    """
-    Store the status of every mutant, as ``mutmut results`` reports it now.
-
-    The ``start`` snapshot begins a pass, so it removes the previous pass's files.
-    """
-    _require(label in SNAPSHOTS, f"field label must be one of {', '.join(SNAPSHOTS)}")
-    try:
-        done = subprocess.run(  # noqa: S603
-            [os.path.expanduser(mutmut), "results", "--all", "true"],  # noqa: PTH111
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError as error:
-        msg = f"could not run mutmut: {error}"
-        raise StateError(msg) from error
-    _require(
-        done.returncode == 0,
-        f"mutmut results exited with {done.returncode}: {done.stderr.strip()[-300:]}",
-    )
-    matches = (RESULT_LINE.match(line) for line in done.stdout.splitlines())
-    statuses = {m[1]: m[2] for m in matches if m}
-    if label == "start":
-        shutil.rmtree(root / RUN_DIR, ignore_errors=True)
-    path = _snapshot_path(root, label)
-    path.parent.mkdir(exist_ok=True)
-    (path.parent / ".gitignore").write_text("*\n", encoding="utf-8")
-    path.write_text(json.dumps(statuses), encoding="utf-8")
-    return statuses
-
-
-def load_snapshot(root: Path, label: str) -> dict[str, str]:
-    """Return a stored snapshot, or refuse if this pass did not take it."""
-    path = _snapshot_path(root, label)
-    _require(path.is_file(), f"there is no {label} snapshot; run snapshot first")
-    return cast("dict[str, str]", json.loads(path.read_text(encoding="utf-8")))
-
-
 def _batch_path(root: Path) -> Path:
     return root / RUN_DIR / "batch.json"
 
@@ -907,91 +707,41 @@ def _load_batch(root: Path) -> Triage | None:
     return Triage(**json.loads(path.read_text(encoding="utf-8")))
 
 
-def _gaps(statuses: Mapping[str, str]) -> list[str]:
-    return [name for name, status in statuses.items() if status in GAP_STATUSES]
-
-
-def _snapshot_reply(statuses: Mapping[str, str]) -> dict[str, Any]:
-    total, gaps = len(statuses), len(_gaps(statuses))
-    return {
-        "total": total,
-        "gaps": gaps,
-        "counts": dict(Counter(statuses.values())),
-        # A miscopied number could report a clean run.
-        "checksum": fnv1a32([f"{total} {gaps}"]),
-    }
-
-
 def _triage_reply(ctx: Context) -> dict[str, Any]:
     start = load_snapshot(ctx.root, "start")
-    split = triage(ctx, _gaps(start))
+    split = triage(ctx, gap_names(start))
     _save_batch(ctx.root, split)
     no_tests = [n for n in split.to_analyze if start[n] == "no tests"]
     return {
-        "gaps": len(_gaps(start)),
-        "to_analyze": _listed(split.to_analyze),
-        "no_tests": _listed(no_tests),
+        "gaps": len(gap_names(start)),
+        "to_analyze": signed_list(split.to_analyze),
+        "no_tests": signed_list(no_tests),
         "counts": {name: len(getattr(split, name)) for name in LISTS},
     }
-
-
-def _contradictions(
-    written: list[str],
-    targeted: Mapping[str, str],
-    fresh: Mapping[str, str],
-) -> list[dict[str, str]]:
-    """Return the mutants the targeted run killed and the fresh run did not."""
-    return [
-        {"name": n, "targeted": "killed", "fresh": fresh.get(n, "missing")}
-        for n in written
-        if targeted.get(n) == "killed" and fresh.get(n) != "killed"
-    ]
-
-
-# Lists that grow with the project; a response keeps only this pass's mutants.
-BATCH_ROWS = ("equivalent", "parked", "suspected_bugs", "test_design", "other")
-BATCH_NAMES = ("killed", "still_surviving")
-
-
-def _brief(summary: dict[str, Any], batch: set[str]) -> dict[str, Any]:
-    """Count every list and keep the entries an agent can copy."""
-    brief = dict(summary)
-    brief["counts"] = {key: len(value) for key, value in summary.items()}
-    for key in BATCH_NAMES:
-        brief[key] = [name for name in summary[key] if name in batch]
-    for key in BATCH_ROWS:
-        brief[key] = [row for row in summary[key] if row["mutant"] in batch]
-    del brief["deferred"]
-    brief["new_gaps"] = summary["new_gaps"][:MAX_NEW_GAPS]
-    return brief
 
 
 def _record_reply(ctx: Context, payload: Mapping[str, Any]) -> dict[str, Any]:
     """Record the pass from the request and the snapshots, and write the summary."""
     start = load_snapshot(ctx.root, "start")
-    gaps = _gaps(start)
+    gaps = gap_names(start)
     status = {name: start[name] for name in gaps}
     targeted: dict[str, str] = {}
     fresh: dict[str, str] = {}
-    if _field(payload, "verified", bool):
+    if read_field(payload, "verified", bool):
         fresh = load_snapshot(ctx.root, "fresh")
         # A pass that wrote no test has no targeted run.
-        if _snapshot_path(ctx.root, "targeted").is_file():
+        if snapshot_path(ctx.root, "targeted").is_file():
             targeted = load_snapshot(ctx.root, "targeted")
         status = {n: fresh.get(n, "missing from the fresh run") for n in gaps}
     run = _run_from(payload, gaps, status)
     sent = _load_batch(ctx.root)
     batch = set((sent or triage(ctx, gaps)).to_analyze)
     summary = record(ctx, run, sent)
-    summary["new_gaps"] = sorted(set(_gaps(fresh)) - set(gaps), key=mutant_sort_key)
-    summary["contradictions"] = _contradictions(run.written, targeted, fresh)
+    summary["new_gaps"] = sorted(set(gap_names(fresh)) - set(gaps), key=mutant_sort_key)
+    summary["contradictions"] = find_contradictions(run.written, targeted, fresh)
     path = ctx.root / RUN_DIR / "summary.json"
     path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    brief = _brief(summary, batch)
-    signed = [f"{key}={count}" for key, count in brief["counts"].items()]
-    # Asking again would count attempts twice, so a miscopy must be detectable.
-    checksum = fnv1a32([*signed, f"gaps={len(gaps)}"])
-    return {"gaps": len(gaps), **brief, "checksum": checksum}
+    return signed_reply(brief_summary(summary, batch), len(gaps))
 
 
 # ─── command line ─────────────────────────────────────────────────────────────
@@ -1010,55 +760,9 @@ ANALYSIS_STRINGS = (
 ANALYSIS_LISTS = ("evidence", "depends_on")
 
 
-def _require(ok: object, message: str) -> None:
-    if not ok:
-        raise StateError(message)
-
-
-def _is_kind(value: object, kind: type) -> bool:
-    """Return whether the value has the type; a bool is not an int here."""
-    if kind is int:
-        return isinstance(value, int) and not isinstance(value, bool)
-    return isinstance(value, kind)
-
-
-def _is_strings(value: object) -> bool:
-    return isinstance(value, list) and all(isinstance(v, str) for v in value)
-
-
-def _is_string_map(value: object) -> bool:
-    if not isinstance(value, dict):
-        return False
-    return _is_strings(list(value)) and _is_strings(list(value.values()))
-
-
-def _field(  # noqa: UP047
-    payload: Mapping[str, Any], key: str, kind: type[T]
-) -> T:
-    """Return a request field of one type, or raise naming the field."""
-    _require(key in payload, f"missing field: {key}")
-    value = payload[key]
-    _require(_is_kind(value, kind), f"field {key} must be a {kind.__name__}")
-    return value
-
-
-def _strings(value: object, key: str) -> list[str]:
-    _require(_is_strings(value), f"field {key} must be a list of strings")
-    return cast("list[str]", value)
-
-
-def _string_map(value: object, key: str) -> dict[str, str]:
-    _require(_is_string_map(value), f"field {key} must be an object of strings")
-    return cast("dict[str, str]", value)
-
-
-def _listed(names: list[str]) -> dict[str, Any]:
-    return {"names": names, "checksum": fnv1a32(names)}
-
-
 def _analysis_from(item: object) -> Analysis:
     """Build one analysis from a request entry, refusing anything unexpected."""
-    _require(isinstance(item, dict), "field analyses must contain objects")
+    require(isinstance(item, dict), "field analyses must contain objects")
     try:
         analysis = Analysis(**cast("dict[str, Any]", item))
     except TypeError as error:
@@ -1066,10 +770,10 @@ def _analysis_from(item: object) -> Analysis:
         raise StateError(msg) from error
     for key in ANALYSIS_STRINGS:
         message = f"analysis field {key} must be a string"
-        _require(isinstance(getattr(analysis, key), str), message)
+        require(isinstance(getattr(analysis, key), str), message)
     for key in ANALYSIS_LISTS:
         message = f"analysis field {key} must be a list of strings"
-        _require(_is_strings(getattr(analysis, key)), message)
+        require(is_strings(getattr(analysis, key)), message)
     return analysis
 
 
@@ -1080,18 +784,18 @@ def _run_from(
 ) -> Run:
     return Run(
         gaps=gaps,
-        analyses=[_analysis_from(a) for a in _field(payload, "analyses", list)],
-        written=_strings(_field(payload, "written", list), "written"),
-        write_failures=_string_map(
-            _field(payload, "write_failures", dict),
+        analyses=[_analysis_from(a) for a in read_field(payload, "analyses", list)],
+        written=read_strings(read_field(payload, "written", list), "written"),
+        write_failures=read_string_map(
+            read_field(payload, "write_failures", dict),
             "write_failures",
         ),
-        config_problems=_strings(
-            _field(payload, "config_problems", list),
+        config_problems=read_strings(
+            read_field(payload, "config_problems", list),
             "config_problems",
         ),
-        unanalyzed=_strings(_field(payload, "unanalyzed", list), "unanalyzed"),
-        verify_ok=_field(payload, "verify_ok", bool),
+        unanalyzed=read_strings(read_field(payload, "unanalyzed", list), "unanalyzed"),
+        verify_ok=read_field(payload, "verify_ok", bool),
         status=status,
     )
 
@@ -1104,12 +808,12 @@ def run_command(
     today: str,
 ) -> dict[str, Any]:
     """Run one command on a decoded request and return the decoded response."""
-    version = _field(payload, "mutmut_version", str)
+    version = read_field(payload, "mutmut_version", str)
     ctx = load_context(root, mutmut_version=version, today=today)
     if command == "snapshot":
-        label = _field(payload, "label", str)
-        mutmut = _field(payload, "mutmut", str)
-        return _snapshot_reply(take_snapshot(root, label, mutmut))
+        label = read_field(payload, "label", str)
+        mutmut = read_field(payload, "mutmut", str)
+        return snapshot_reply(take_snapshot(root, label, mutmut))
     if command == "triage":
         return _triage_reply(ctx)
     if command == "record":
@@ -1119,21 +823,6 @@ def run_command(
         return {"migrated": migrated, "dropped": dropped}
     msg = f"unknown command: {command}"
     raise StateError(msg)
-
-
-def decode_request(text: str) -> dict[str, Any]:
-    """Check the request's checksum line and decode its JSON body."""
-    match = SIGNATURE.match(text)
-    if match is None:
-        msg = "request checksum missing: the first line must be '#fnv1a32 <number>'"
-        raise StateError(msg)
-    body = text[match.end() :].rstrip("\n")
-    if fnv1a32([body]) != int(match["sum"]):
-        msg = "request checksum mismatch: the request was altered in transit"
-        raise StateError(msg)
-    request = json.loads(body)
-    _require(isinstance(request, dict), "the request must be a JSON object")
-    return cast("dict[str, Any]", request)
 
 
 def main(argv: list[str] | None = None) -> int:

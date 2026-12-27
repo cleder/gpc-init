@@ -99,6 +99,8 @@ max_attempts_per_mutant = 2
 
 [tool.pyrefly]
 preset = "strict"
+# The scripts import each other, as Python does when it runs one of them.
+search-path = [".", "scripts"]
 
 [tool.pytest.ini_options]
 testpaths = [
