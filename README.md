@@ -68,6 +68,8 @@ Options:
                      Run `pc-init list` to see supported values from the
                      active catalog.
   --force            Overwrite an existing output file without prompting.
+  --recommended      Automatically include all languages and frameworks
+                     recommended by the selected presets.
   --detect           Auto-detect languages and frameworks from the current
                      directory and merge them with any explicitly supplied
                      --lang/--framework values.

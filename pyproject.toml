@@ -72,6 +72,7 @@ Repository = "https://github.com/cleder/gpc-init"
 also_copy = [
     ".claude/workflows",
     "CHANGELOG.md",
+    "README.md",
     "framework",
     "lang",
     "pc_init/framework",
