@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixes
 
+- The `mutmut-kill-survivors` workflow no longer writes tests into files which pytest is told to ignore with `--ignore` or `--ignore-glob`; it reports them as configuration problems.
 - The `mutmut-kill-survivors` workflow works on projects with thousands of mutants: it no longer asks agents to copy every mutant name, which stopped the run in Discover.
   `scripts/mutmut_state.py` reads `mutmut results` itself, keeps the full lists in `.mutmut-run/` and answers with counts and the names of the current batch.
   A later pass takes the mutants that had no turn yet, so it gets past those whose result is not stored, and a miscopied snapshot request or reply is asked for again without re-running mutmut.

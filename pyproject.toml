@@ -70,6 +70,7 @@ Repository = "https://github.com/cleder/gpc-init"
 
 [tool.mutmut]
 also_copy = [
+    ".claude/workflows",
     "CHANGELOG.md",
     "framework",
     "lang",
