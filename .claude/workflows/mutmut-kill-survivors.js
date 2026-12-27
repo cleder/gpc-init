@@ -67,7 +67,7 @@ for f in root.joinpath("tests").rglob("*.py"):
         elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
             imported.add(n.module.split(".")[0])
 local = {m for m in imported if (root / m).is_dir() or (root / (m + ".py")).is_file()}
-print(json.dumps({"selection": selection, "missing_also_copy": sorted(local - copied)}))`
+print(json.dumps({"selection": selection, "pytest_args": list(cfg.get("pytest_add_cli_args", [])), "missing_also_copy": sorted(local - copied)}))`
 
 // One word of a shell command: a project or interpreter path may hold spaces. A leading "~/"
 // stays outside the quotes, where the shell still expands it.
@@ -135,14 +135,67 @@ function relativeTo(root, file) {
   return f.replace(/^\.\//, '')
 }
 
-// Is `file` under one of mutmut's test selection entries (a directory, a file, or a node id)?
-function inSelection(file, selection) {
+// One step of a path: "." and empty steps go, ".." takes back the step before it.
+function addStep(parts, step) {
+  if (step === '..' && parts.length > 0) parts.pop()
+  else if (step !== '.' && step !== '') parts.push(step)
+  return parts
+}
+
+// A path as pytest compares it: relative to the project root where it is inside, without "."
+// and ".." steps or a trailing slash.
+function normalPath(path, root = '') {
+  const prefix = root.replace(/\/+$/, '') + '/'
+  const local = root && path.startsWith(prefix) ? path.slice(prefix.length) : path
+  const parts = local.split('/').reduce(addStep, [])
+  return (local.startsWith('/') ? '/' : '') + parts.join('/')
+}
+
+// Splits pytest arguments into the --ignore / --ignore-glob exclusions and everything else.
+function ignoreRules(args, root) {
+  const rules = { paths: [], ignored: [], globs: [] }
+  for (let i = 0; i < args.length; i++) {
+    const option = args[i].match(/^--ignore(-glob)?(?:=(.*))?$/s)
+    if (!option) rules.paths.push(args[i])
+    else {
+      const value = normalPath(option[2] ?? args[++i] ?? '', root)
+      if (option[1]) rules.globs.push(value)
+      else rules.ignored.push(value)
+    }
+  }
+  return rules
+}
+
+// An fnmatch pattern as pytest applies it to a whole path: "*" and "?" also match "/".
+function globToRegExp(glob) {
+  const body = glob.replace(/\[(!?)([^\]]+)\]|([*?])|([.+^${}()|[\]\\])/g, (_, not, set, wild, literal) => {
+    if (set) return `[${not ? '^' : ''}${set.replace(/\\/g, '\\\\')}]`
+    if (wild) return wild === '*' ? '.*' : '.'
+    return `\\${literal}`
+  })
+  return new RegExp(`^${body}$`, 's')
+}
+
+// Is `file` under one of mutmut's test selection entries (a directory, a file, or a node id)
+// and not ignored? As in pytest, an entry is collected even if ignored itself, so only the
+// paths below it can exclude the file.
+function inSelection(file, selection, pytestArgs = [], root = '') {
   const f = file.replace(/^\.\//, '')
-  return selection.some((entry) => {
-    const e = entry.split('::')[0].replace(/^\.\//, '')
-    if (e.endsWith('.py')) return f === e
-    const dir = e.replace(/\/+$/, '')
-    return f === dir || f.startsWith(`${dir}/`)
+  // Only the selection names paths: what is left of pytestArgs includes option values.
+  const extra = ignoreRules(pytestArgs, root)
+  const { paths, ignored, globs } = ignoreRules(selection, root)
+  ignored.push(...extra.ignored)
+  const patterns = [...globs, ...extra.globs].map(globToRegExp)
+  const isIgnored = (path) => ignored.includes(path) || patterns.some((r) => r.test(path))
+  const parts = f.split('/')
+  return paths.some((entry) => {
+    const e = entry.split('::')[0].replace(/^\.\//, '').replace(/\/+$/, '')
+    if (f === e) return true
+    if (e.endsWith('.py') || !f.startsWith(`${e}/`)) return false
+    for (let depth = e.split('/').length + 1; depth <= parts.length; depth++) {
+      if (isIgnored(parts.slice(0, depth).join('/'))) return false
+    }
+    return true
   })
 }
 
@@ -186,11 +239,12 @@ const PREFLIGHT_SCHEMA = {
     mutmut_version: { type: 'string' },
     test_selection: { type: 'array', items: { type: 'string' } },
     missing_also_copy: { type: 'array', items: { type: 'string' } },
+    pytest_args: { type: 'array', items: { type: 'string' } },
     repeat_session_exit_code: { type: 'number' },
     repeat_session_output: { type: 'string' },
     random_order: { type: 'string', enum: ['passed', 'failed', 'unavailable'] },
   },
-  required: ['project', 'mutmut_bin', 'pytest_bin', 'python_bin', 'mutmut_version', 'test_selection', 'missing_also_copy'],
+  required: ['project', 'mutmut_bin', 'pytest_bin', 'python_bin', 'mutmut_version', 'test_selection', 'pytest_args', 'missing_also_copy'],
 }
 
 const COUNTS = { type: 'object', additionalProperties: { type: 'number' } }
@@ -403,7 +457,7 @@ Step 1 — Find the mutmut and pytest binaries (use the first that exists):
 
 Step 2 — Version. Run "<mutmut_bin> --version" and report its output as mutmut_version.
 
-Step 3 — Configuration. Run this and copy its JSON into test_selection and missing_also_copy:
+Step 3 — Configuration. Run this and copy its JSON into test_selection, pytest_args and missing_also_copy:
   <python_bin> -c '${CONFIG_SNIPPET}'
 
 Cheap checks first: if the version in step 2 is older than 3.8.1, or step 3 reports a
@@ -459,6 +513,7 @@ const pytestBin = preflight.pytest_bin
 const pythonBin = preflight.python_bin
 const mutmutVersionText = mutmutVersion.join('.')
 const testSelection = preflight.test_selection
+const pytestArgs = preflight.pytest_args
 
 // ─── Phase 1: Discover ────────────────────────────────────────────────────────
 
@@ -578,6 +633,8 @@ STEP 4 — For missing_test only, state the business rule the mutation breaks:
 
 STEP 5 — For every missing_test, with or without a rule, find the test file:
   mutmut only runs tests in its test selection: ${JSON.stringify(testSelection)}.
+  It also passes pytest these arguments: ${JSON.stringify(pytestArgs)}. A file that --ignore or
+  --ignore-glob excludes is not run.
   The test file you choose MUST be inside that selection. If a test file that exercises
   this function lives outside it, say so in mutation_summary and still name that file:
   the workflow will report it as a configuration problem.
@@ -636,8 +693,8 @@ source_file and test_file are paths relative to the project root (tests/unit/tes
   const proposed = analyses.filter(
     (a) => a.outcome === 'missing_test' && a.test_code && a.test_file,
   )
-  configProblems = proposed.filter((a) => !inSelection(a.test_file, testSelection)).map((a) => a.mutant_name)
-  actionable = proposed.filter((a) => inSelection(a.test_file, testSelection))
+  configProblems = proposed.filter((a) => !inSelection(a.test_file, testSelection, pytestArgs, project)).map((a) => a.mutant_name)
+  actionable = proposed.filter((a) => inSelection(a.test_file, testSelection, pytestArgs, project))
 
   const counts = {}
   for (const a of analyses) counts[a.outcome] = (counts[a.outcome] || 0) + 1
