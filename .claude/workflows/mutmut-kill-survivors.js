@@ -69,8 +69,11 @@ for f in root.joinpath("tests").rglob("*.py"):
 local = {m for m in imported if (root / m).is_dir() or (root / (m + ".py")).is_file()}
 print(json.dumps({"selection": selection, "missing_also_copy": sorted(local - copied)}))`
 
-// One word of a shell command: a project or interpreter path may hold spaces.
+// One word of a shell command: a project or interpreter path may hold spaces. A leading "~/"
+// stays outside the quotes, where the shell still expands it.
 function shq(word) {
+  if (word.startsWith('~/') && word.length > 2) return `~/${shq(word.slice(2))}`
+  if (word === '~' || word === '~/') return word
   return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`
 }
 
@@ -273,6 +276,7 @@ const RECORD_SCHEMA = {
   properties: {
     error: { type: 'string' },
     gaps: { type: 'number' },
+    checksum: { type: 'number' },
     counts: COUNTS,
     new_gaps: NAMES,
     contradictions: OBJECTS,
@@ -350,6 +354,20 @@ function checkSnapshot(reply) {
     : 'total and gaps do not match the checksum: they were not copied exactly'
 }
 
+function checkTriage(reply) {
+  const bad = ['to_analyze', 'no_tests'].find(
+    (name) => !reply[name] || fnv1a32(reply[name].names) !== reply[name].checksum,
+  )
+  if (bad) return `the "${bad}" list is missing or its checksum does not match its names`
+  return reply.counts ? '' : '"counts" is missing'
+}
+
+// Whether the counts of a record reply were copied exactly.
+function countsIntact(reply) {
+  const signed = Object.entries(reply.counts || {}).map(([key, count]) => `${key}=${count}`)
+  return fnv1a32([...signed, `gaps=${reply.gaps}`]) === reply.checksum
+}
+
 // Run mutmut, then have the helper read its results into the snapshot "label". The two are
 // separate agent calls, so a refused snapshot request is retried without running mutmut again.
 async function runMutmut(step, label, steps, agentLabel) {
@@ -376,6 +394,7 @@ const preflight = await agent(
 
 ${PROJECT ? `Project directory: ${PROJECT}` : `Step 0 — Detect the project root: git rev-parse --show-toplevel`}
 Use it as <project>. Run every later command from <project>.
+Report as project the absolute path that "pwd" prints there.
 
 Step 1 — Find the mutmut and pytest binaries (use the first that exists):
   <project>/.venv/bin/mutmut, <project>/venv/bin/mutmut, then "which mutmut"
@@ -433,7 +452,8 @@ if (preflight.random_order === 'failed') {
   log('Preflight: no random-order plugin installed; order dependence was not checked.')
 }
 
-const project = PROJECT || preflight.project
+// Agents return absolute paths, so a "~" path is replaced by the one Preflight saw.
+const project = PROJECT && !PROJECT.startsWith('~') ? PROJECT : preflight.project
 const mutmutBin = preflight.mutmut_bin
 const pytestBin = preflight.pytest_bin
 const pythonBin = preflight.python_bin
@@ -479,18 +499,11 @@ const triaged = await callHelper(
   'Triage',
   'triage',
   { mutmut_version: mutmutVersionText },
-  { schema: TRIAGE_SCHEMA },
+  // Triage changes no count, so a miscopied list can be asked for again.
+  { schema: TRIAGE_SCHEMA, check: checkTriage },
 )
 
-for (const name of ['to_analyze', 'no_tests']) {
-  const listed = triaged[name]
-  if (!listed || fnv1a32(listed.names) !== listed.checksum) {
-    throw new Error(`Triage: the "${name}" list is missing or its checksum does not match its names.`)
-  }
-}
-
-// The helper's order (module, function, mutant number) is kept: it is the stable order
-// the pass budget cuts at.
+// The helper's order is kept: fewest turns first, then module, function and mutant number.
 const toAnalyze = triaged.to_analyze.names
 const noTestsAtStart = new Set(triaged.no_tests.names)
 
@@ -590,18 +603,18 @@ source_file and test_file are paths relative to the project root (tests/unit/tes
   )).filter(Boolean)
 
   // An analysis that does not cover exactly its function's mutants is an analysis failure:
-  // nothing from it is used, and its mutants are retried next run.
+  // nothing from it is used, and its mutants come round again.
   const analyzedKeys = new Set(analysisRuns.map((r) => r.key))
   for (const [key, names] of byFunction) {
     if (!analyzedKeys.has(key)) {
       unanalyzed.push(...names)
-      log(`Analysis of ${key} did not return; its ${names.length} mutant(s) are retried next run.`)
+      log(`Analysis of ${key} did not return; its ${names.length} mutant(s) have another turn after the mutants still waiting for one.`)
     }
   }
   for (const { key, names, run } of analysisRuns) {
     if (!run) {
       unanalyzed.push(...names)
-      log(`Analysis of ${key} failed; its ${names.length} mutant(s) are retried next run.`)
+      log(`Analysis of ${key} failed; its ${names.length} mutant(s) have another turn after the mutants still waiting for one.`)
       continue
     }
     try {
@@ -613,7 +626,7 @@ source_file and test_file are paths relative to the project root (tests/unit/tes
       })))
     } catch (err) {
       unanalyzed.push(...names)
-      log(`${err.message} Its ${names.length} mutant(s) are retried next run.`)
+      log(`${err.message} Its ${names.length} mutant(s) have another turn after the mutants still waiting for one.`)
     }
   }
 
@@ -830,13 +843,30 @@ const recorded = await callHelper(
 )
 
 
+const fullSummary = `${project}/.mutmut-run/summary.json`
+
+// The pass is saved by now and recording it again would count its attempts twice, so a reply
+// that was not copied exactly is left out, not asked for again.
+if (!countsIntact(recorded)) {
+  const warning = `The pass is saved, but its summary was not copied exactly. Read ${fullSummary}.`
+  log(warning)
+  return {
+    status: 'complete',
+    started_with: gapCount,
+    tests_written: totalWritten,
+    warning,
+    full_summary: fullSummary,
+    verify_error: verify.error,
+  }
+}
+
 // Every unkilled mutant ends up killed, still surviving or in another state, exactly once.
-const counts = recorded.counts
+const { counts, checksum, ...summary } = recorded
 if (counts.killed + counts.still_surviving + counts.other !== recorded.gaps) {
   throw new Error(`Record: the summary does not account for all ${recorded.gaps} unkilled mutants.`)
 }
-if (recorded.contradictions.length > 0) {
-  log(`${recorded.contradictions.length} mutant(s) were killed in the targeted run but not in the fresh run; the fresh run wins.`)
+if (counts.contradictions > 0) {
+  log(`${counts.contradictions} mutant(s) were killed in the targeted run but not in the fresh run; the fresh run wins.`)
 }
 
 log(
@@ -851,7 +881,8 @@ return {
   status: 'complete',
   started_with: recorded.gaps,
   tests_written: totalWritten,
-  ...recorded,
-  full_summary: `${project}/.mutmut-run/summary.json`,
+  ...summary,
+  counts,
+  full_summary: fullSummary,
   verify_error: verify.error,
 }

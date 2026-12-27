@@ -120,6 +120,24 @@ def test_record_takes_kills_from_the_fresh_run(state: Any) -> None:
     assert (record.mutant, record.attempts) == (FN2, 1)
 
 
+def test_the_record_reply_signs_its_counts(state: Any) -> None:
+    state.snapshot("start", dict.fromkeys(MANY, "survived"))
+
+    out = _record(state, unanalyzed=MANY[:50])
+
+    signed = [f"{key}={count}" for key, count in out["counts"].items()]
+    assert out["checksum"] == state.ms.fnv1a32([*signed, "gaps=1000"])
+
+
+def test_a_mutmut_in_the_home_directory_is_found(state: Any, monkeypatch: Any) -> None:
+    state.snapshot("start", {FN1: "survived"})
+    monkeypatch.setenv("HOME", str(state.root))
+
+    out = state.command("snapshot", label="start", mutmut="~/fake-mutmut")
+
+    assert out["total"] == 1
+
+
 def test_the_full_summary_is_written_to_disk(state: Any) -> None:
     state.snapshot("start", dict.fromkeys(MANY, "survived"))
 

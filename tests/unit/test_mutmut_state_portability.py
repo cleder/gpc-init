@@ -96,3 +96,44 @@ def test_files_in_the_home_directory_are_stored_without_its_name(
     assert list(record.dependencies) == ["~/typing.py"]
     assert record.evidence == ["~/typing.py:1"]
     assert state.ms.Store(state.ctx()).current(FN1) is not None
+
+
+def test_free_text_is_stored_without_the_home_directory_name(
+    state: Any, tmp_path_factory: pytest.TempPathFactory, monkeypatch: Any
+) -> None:
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    note = f"{home}/x.py failed in {home}. {state.root}/pkg/mod.py, not {home}-other"
+    analysis = state.analysis(
+        FN1,
+        "missing_test",
+        summary=note,
+        business_rule=note,
+        source=note,
+        test_file="t.py",
+        test_name="t",
+    )
+
+    state.ms.record(
+        state.ctx(),
+        state.run([FN1], [analysis], write_failures={FN1: note}),
+    )
+
+    [record] = state.ms.load_records(state.root, "pkg.mod")
+    stored = f"~/x.py failed in ~. pkg/mod.py, not {home}-other"
+    assert [record.summary, record.business_rule, record.source] == [stored] * 3
+    assert [record.last_reason, record.history[0]["reason"]] == [stored] * 2
+
+
+def test_a_project_reached_through_a_link_is_stored_relative(
+    state: Any, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    link = tmp_path_factory.mktemp("links") / "project"
+    link.symlink_to(state.root)
+    verdict = state.analysis(FN1, "equivalent", evidence=[f"{link}/lib/yaml.py:1"])
+
+    state.ms.record(state.ctx(), state.run([FN1], [verdict]))
+
+    [record] = state.ms.load_records(state.root, "pkg.mod")
+    assert list(record.dependencies) == ["lib/yaml.py"]
+    assert record.evidence == ["lib/yaml.py:1"]

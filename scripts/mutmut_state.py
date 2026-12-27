@@ -35,6 +35,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -286,6 +287,28 @@ def load_records(root: Path, module: str) -> list[Record]:
     return [Record(**item) for item in data["records"]]
 
 
+def _anonymise(root: Path, value: object) -> object:
+    """
+    Take the project and home directories out of every string of a record.
+
+    Agents write free text, and it can quote paths on their machine.
+    """
+    if isinstance(value, dict):
+        return {key: _anonymise(root, item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_anonymise(root, item) for item in value]
+    if not isinstance(value, str):
+        return value
+    for base in {root.absolute(), root.resolve()}:
+        value = value.replace(f"{base}{os.sep}", "")
+    home = str(Path.home())
+    if home == os.sep:
+        return value
+    # Whole path components only: /home/al is not part of /home/alice.
+    pattern = rf"(?<![\w.-]){re.escape(home)}(?![\w-]|\.\w)"
+    return re.sub(pattern, "~", value)
+
+
 def _save_records(root: Path, module: str, records: list[Record]) -> None:
     path = _state_path(root, module)
     if not records:
@@ -296,7 +319,8 @@ def _save_records(root: Path, module: str, records: list[Record]) -> None:
         "version": STATE_VERSION,
         "module": module,
         "records": [
-            asdict(r) for r in sorted(records, key=lambda r: mutant_sort_key(r.mutant))
+            _anonymise(root, asdict(r))
+            for r in sorted(records, key=lambda r: mutant_sort_key(r.mutant))
         ],
     }
     path.write_text(
@@ -336,8 +360,11 @@ def _portable(ctx: Context, name: str) -> str:
     path = Path(name).expanduser()
     if not path.is_absolute():
         return name
-    if path.is_relative_to(ctx.root.resolve()):
-        return path.relative_to(ctx.root.resolve()).as_posix()
+    root = ctx.root.resolve()
+    # The cited path may reach the project through a link.
+    for candidate in (path, path.resolve()):
+        if candidate.is_relative_to(root):
+            return candidate.relative_to(root).as_posix()
     if path.is_relative_to(Path.home()):
         return f"~/{path.relative_to(Path.home()).as_posix()}"
     return name
@@ -833,7 +860,7 @@ def take_snapshot(root: Path, label: str, mutmut: str) -> dict[str, str]:
     _require(label in SNAPSHOTS, f"field label must be one of {', '.join(SNAPSHOTS)}")
     try:
         done = subprocess.run(  # noqa: S603
-            [mutmut, "results", "--all", "true"],
+            [os.path.expanduser(mutmut), "results", "--all", "true"],  # noqa: PTH111
             cwd=root,
             capture_output=True,
             text=True,
@@ -960,7 +987,11 @@ def _record_reply(ctx: Context, payload: Mapping[str, Any]) -> dict[str, Any]:
     summary["contradictions"] = _contradictions(run.written, targeted, fresh)
     path = ctx.root / RUN_DIR / "summary.json"
     path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    return {"gaps": len(gaps), **_brief(summary, batch)}
+    brief = _brief(summary, batch)
+    signed = [f"{key}={count}" for key, count in brief["counts"].items()]
+    # Asking again would count attempts twice, so a miscopy must be detectable.
+    checksum = fnv1a32([*signed, f"gaps={len(gaps)}"])
+    return {"gaps": len(gaps), **brief, "checksum": checksum}
 
 
 # ─── command line ─────────────────────────────────────────────────────────────
