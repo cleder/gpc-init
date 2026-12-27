@@ -23,8 +23,9 @@ def _in_selection(
 ) -> bool:
     assert NODE
     source = WORKFLOW.read_text(encoding="utf-8")
+    names = "addStep|normalPath|ignoreRules|globToRegExp|inSelection"
     functions = re.findall(
-        r"^function (?:normalPath|ignoreRules|globToRegExp|inSelection)\(.*?\n}\n",
+        rf"^function (?:{names})\(.*?\n}}\n",
         source,
         re.MULTILINE | re.DOTALL,
     )
@@ -108,6 +109,7 @@ def test_the_value_of_an_extra_argument_is_not_a_selected_path(
     [
         "--ignore=/work/project/tests/slow",
         "--ignore=tests/unit/../slow",
+        "--ignore=tests//slow",
         "--ignore-glob=/work/project/tests/slow*",
     ],
 )

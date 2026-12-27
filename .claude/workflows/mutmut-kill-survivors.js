@@ -135,16 +135,19 @@ function relativeTo(root, file) {
   return f.replace(/^\.\//, '')
 }
 
+// One step of a path: "." and empty steps go, ".." takes back the step before it.
+function addStep(parts, step) {
+  if (step === '..' && parts.length > 0) parts.pop()
+  else if (step !== '.' && step !== '') parts.push(step)
+  return parts
+}
+
 // A path as pytest compares it: relative to the project root where it is inside, without "."
 // and ".." steps or a trailing slash.
 function normalPath(path, root = '') {
   const prefix = root.replace(/\/+$/, '') + '/'
   const local = root && path.startsWith(prefix) ? path.slice(prefix.length) : path
-  const parts = []
-  for (const part of local.split('/')) {
-    if (part === '..' && parts.length > 0) parts.pop()
-    else if (part !== '.' && part !== '') parts.push(part)
-  }
+  const parts = local.split('/').reduce(addStep, [])
   return (local.startsWith('/') ? '/' : '') + parts.join('/')
 }
 
