@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 - `scripts/mutmut_state.py` runs on Python 3.11, keeps verdicts when the Python version changes and stores no home directory name.
   Verdicts stored before this change are analysed once more.
 - `max_mutants_per_pass` now defaults to 50 instead of no limit.
+- `mutmut-kill-survivors` Preflight runs the tests in a copy of what mutmut puts into `mutants/`, so a test which reads a file missing from `also_copy` fails before mutmut runs (#90).
 
 ## [0.9.2]
 

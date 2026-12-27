@@ -2,7 +2,7 @@ export const meta = {
   name: 'mutmut-kill-survivors',
   description: 'Analyze surviving mutmut mutants and write targeted tests to kill them',
   phases: [
-    { title: 'Preflight', detail: 'Check mutmut version, repeated test sessions and also_copy before anything is counted' },
+    { title: 'Preflight', detail: 'Check mutmut version, also_copy and repeated test sessions in a copy like mutants/ before anything is counted' },
     { title: 'Discover', detail: 'Run mutmut and list survivors and mutants without tests, with checksums' },
     { title: 'Triage', detail: 'The state helper splits the mutants: known, parked, deferred, to analyse' },
     { title: 'Analyze', detail: 'Give each mutant of a function one outcome: bug, dead code, test design, equivalent or missing test' },
@@ -172,6 +172,7 @@ function assertMutantsProduced(step, report) {
 // thousands of mutants, more than an agent can copy, so the helper keeps the full lists on
 // disk and returns counts and the names of this pass's batch only.
 const HELPER = 'scripts/mutmut_state.py'
+const PREFLIGHT = 'scripts/mutmut_preflight.py'
 const OUTCOMES = ['suspected_bug', 'dead_code', 'test_design', 'equivalent', 'missing_test']
 
 // ─── Schemas ──────────────────────────────────────────────────────────────────
@@ -411,9 +412,9 @@ Cheap checks first: if the version in step 2 is older than 3.8.1, or step 3 repo
   repeat_session_exit_code and random_order out: the slow steps below are not needed.
 
 Step 4 — Repeated sessions. mutmut runs the selected tests twice in one process (a stats
-  session, then a clean session). Run them twice in one process, using the test_selection
-  entries from step 3 in place of <selection>:
-  <python_bin> -c 'import sys, pytest; a = sys.argv[1:]; r = [pytest.main(a), pytest.main(a)]; sys.exit(max(r))' <selection> -q -p no:randomly
+  session, then a clean session), inside mutants/, which holds only part of the project.
+  This runs them the same way in a copy built like mutants/:
+  <python_bin> ${PREFLIGHT} --root .
   Report the exit code as repeat_session_exit_code and, if it is not 0, the last 40 lines of output as repeat_session_output.
 
 Step 5 — Random order. If pytest-randomly or pytest-random-order is installed, run
@@ -443,7 +444,7 @@ if (preflight.repeat_session_exit_code === undefined) {
 }
 if (preflight.repeat_session_exit_code !== 0) {
   throw new Error(
-    `Preflight: the selected tests fail when run twice in one process (exit ${preflight.repeat_session_exit_code}), as mutmut runs them. Fix that first.\n${preflight.repeat_session_output || ''}`,
+    `Preflight: the selected tests fail when run as mutmut runs them: twice in one process, in a copy of what it puts into mutants/ (exit ${preflight.repeat_session_exit_code}). Fix that first; a file missing from the copy belongs in also_copy in [tool.mutmut].\n${preflight.repeat_session_output || ''}`,
   )
 }
 if (preflight.random_order === 'failed') {

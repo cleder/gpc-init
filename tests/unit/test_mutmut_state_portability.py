@@ -66,7 +66,15 @@ def test_the_function_hash_is_the_same_on_every_python(ms: Any) -> None:
     )
 
 
-@pytest.mark.parametrize("name", ["mutmut_state", "mutmut_keys", "mutmut_relay"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "mutmut_state",
+        "mutmut_keys",
+        "mutmut_relay",
+        "mutmut_preflight",
+    ],
+)
 def test_the_helper_parses_on_python_3_11(name: str) -> None:
     source = SCRIPT.with_name(f"{name}.py").read_text(encoding="utf-8")
 
