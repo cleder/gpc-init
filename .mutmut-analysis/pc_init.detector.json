@@ -1,0 +1,72 @@
+{
+  "module": "pc_init.detector",
+  "records": [
+    {
+      "attempts": 0,
+      "business_rule": "",
+      "config_hash": "c577b421b3c30ca2a0816f4766a69b7bba5671f860675dceae05b156938cf87a",
+      "dependencies": {
+        "pc_init/detector.py": "e6300f555818fbc15b61abea112f4eb740dc077b",
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/encodings/__init__.py": "298177eb8003a7af233fc286f2dfd954cb0cfd2d",
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/pathlib/__init__.py": "12cf9f579cb32d3a1f0ac85924a028f8fadf2cdc"
+      },
+      "evidence": [
+        "pc_init/detector.py:81",
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/pathlib/__init__.py:791",
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/encodings/__init__.py:71"
+      ],
+      "function_hash": "53aa42c074cfb980ecd3ab608beb47161d26e79c60d7f4f4c5e4c26df287a865",
+      "history": [],
+      "last_reason": "Codec lookup is case-insensitive: CPython lowercases the name before searching, and on the project's interpreter (3.14.0) codecs.lookup('UTF-8') is codecs.lookup('utf-8') returns True. read_text passes the name straight to open and returns only the decoded str, so the decoded text and the function'\u2026",
+      "mutant": "pc_init.detector.x__has_sphinx_conf__mutmut_19",
+      "mutmut_version": "3.10.0",
+      "source": "",
+      "status": "equivalent",
+      "summary": "Changes the codec name passed to read_text from \"utf-8\" to \"UTF-8\" when reading conf.py in _has_sphinx_conf."
+    },
+    {
+      "attempts": 0,
+      "business_rule": "",
+      "config_hash": "c577b421b3c30ca2a0816f4766a69b7bba5671f860675dceae05b156938cf87a",
+      "dependencies": {
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/os.py": "12926c832f5ba5c5cc6bfd5e5905eef654835a88",
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/pathlib/__init__.py": "12cf9f579cb32d3a1f0ac85924a028f8fadf2cdc"
+      },
+      "evidence": [
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/pathlib/__init__.py:893",
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/os.py:411",
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/os.py:412"
+      ],
+      "function_hash": "cbd0b27329588e1bd2dbad8b9db62d46b14d9559f7524939cbdb83915e1159d9",
+      "history": [],
+      "last_reason": "Path.walk passes on_error straight to os.walk, which calls it only when it is not None and discards the return value. With None or a no-op lambda, a scandir OSError is skipped in the same way, so _walk yields the same files. Checked against the CPython 3.14.0 library used by the project venv.",
+      "mutant": "pc_init.detector.x__walk__mutmut_1",
+      "mutmut_version": "3.10.0",
+      "source": "",
+      "status": "equivalent",
+      "summary": "on_error=lambda _: None replaced by on_error=None in repo_dir.walk."
+    },
+    {
+      "attempts": 0,
+      "business_rule": "",
+      "config_hash": "c577b421b3c30ca2a0816f4766a69b7bba5671f860675dceae05b156938cf87a",
+      "dependencies": {
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/os.py": "12926c832f5ba5c5cc6bfd5e5905eef654835a88",
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/pathlib/__init__.py": "12cf9f579cb32d3a1f0ac85924a028f8fadf2cdc"
+      },
+      "evidence": [
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/os.py:413",
+        "~/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/lib/python3.14/pathlib/__init__.py:893"
+      ],
+      "function_hash": "cbd0b27329588e1bd2dbad8b9db62d46b14d9559f7524939cbdb83915e1159d9",
+      "history": [],
+      "last_reason": "os.walk calls onerror(error) as a bare statement and ignores what it returns, so a callback returning 0 behaves exactly like one returning None. Path.walk only forwards the callback to os.walk. Checked against the CPython 3.14.0 library used by the project venv.",
+      "mutant": "pc_init.detector.x__walk__mutmut_2",
+      "mutmut_version": "3.10.0",
+      "source": "",
+      "status": "equivalent",
+      "summary": "The on_error callback returns 0 instead of None."
+    }
+  ],
+  "version": 2
+}

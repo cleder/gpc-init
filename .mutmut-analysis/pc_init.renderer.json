@@ -1,0 +1,78 @@
+{
+  "module": "pc_init.renderer",
+  "records": [
+    {
+      "attempts": 0,
+      "business_rule": "",
+      "config_hash": "c577b421b3c30ca2a0816f4766a69b7bba5671f860675dceae05b156938cf87a",
+      "dependencies": {
+        ".venv/lib/python3.14/site-packages/yaml/__init__.py": "25699daa3203da147b2c7ec5084ebe7497f2d4bc"
+      },
+      "evidence": [
+        ".venv/lib/python3.14/site-packages/yaml/__init__.py:216",
+        ".venv/lib/python3.14/site-packages/yaml/__init__.py:253"
+      ],
+      "function_hash": "c2779bada9120dd291fb54a778a21f4461dcffbc70e23d5880a02d148b57f758",
+      "history": [],
+      "last_reason": "yaml.dump forwards its keyword arguments to dump_all, whose default is already default_flow_style=False, so the Dumper receives the same value and the output is identical for every input.",
+      "mutant": "pc_init.renderer.x_render_yaml__mutmut_10",
+      "mutmut_version": "3.10.0",
+      "source": "",
+      "status": "equivalent",
+      "summary": "Drops default_flow_style=False from the yaml.dump call in render_yaml."
+    },
+    {
+      "attempts": 0,
+      "business_rule": "",
+      "config_hash": "c577b421b3c30ca2a0816f4766a69b7bba5671f860675dceae05b156938cf87a",
+      "dependencies": {
+        ".venv/lib/python3.14/site-packages/yaml/__init__.py": "25699daa3203da147b2c7ec5084ebe7497f2d4bc",
+        ".venv/lib/python3.14/site-packages/yaml/representer.py": "808ca06dfbd60c9a23eb079151b74a82ef688749",
+        "pc_init/catalog.py": "c7b16a04334d44a2592caf754e00666006dad689",
+        "pc_init/renderer.py": "a7b83a8d281c71d528e32ac4659ea61ba7d568ce"
+      },
+      "evidence": [
+        "pc_init/renderer.py:55",
+        "pc_init/renderer.py:84",
+        ".venv/lib/python3.14/site-packages/yaml/representer.py:109",
+        ".venv/lib/python3.14/site-packages/yaml/representer.py:209",
+        "pc_init/catalog.py:150"
+      ],
+      "function_hash": "c2779bada9120dd291fb54a778a21f4461dcffbc70e23d5880a02d148b57f758",
+      "history": [],
+      "last_reason": "For any config that pre-commit can use, sort_keys has no effect. Every dict goes through the registered _semantic_dict_representer, which passes a list of pairs to represent_mapping, and PyYAML sorts only objects that have .items(). Caveat: it is not equivalent for arbitrary input. A set (YAML !!se\u2026",
+      "mutant": "pc_init.renderer.x_render_yaml__mutmut_11",
+      "mutmut_version": "3.10.0",
+      "source": "",
+      "status": "equivalent",
+      "summary": "Drops sort_keys=False from the yaml.dump call, so PyYAML's default sort_keys=True applies."
+    },
+    {
+      "attempts": 0,
+      "business_rule": "",
+      "config_hash": "c577b421b3c30ca2a0816f4766a69b7bba5671f860675dceae05b156938cf87a",
+      "dependencies": {
+        ".venv/lib/python3.14/site-packages/yaml/__init__.py": "25699daa3203da147b2c7ec5084ebe7497f2d4bc",
+        ".venv/lib/python3.14/site-packages/yaml/representer.py": "808ca06dfbd60c9a23eb079151b74a82ef688749",
+        "pc_init/catalog.py": "c7b16a04334d44a2592caf754e00666006dad689",
+        "pc_init/renderer.py": "a7b83a8d281c71d528e32ac4659ea61ba7d568ce"
+      },
+      "evidence": [
+        "pc_init/renderer.py:55",
+        "pc_init/renderer.py:84",
+        ".venv/lib/python3.14/site-packages/yaml/representer.py:109",
+        ".venv/lib/python3.14/site-packages/yaml/representer.py:209",
+        "pc_init/catalog.py:150"
+      ],
+      "function_hash": "c2779bada9120dd291fb54a778a21f4461dcffbc70e23d5880a02d148b57f758",
+      "history": [],
+      "last_reason": "For any config that pre-commit can use, sort_keys has no effect. Every dict goes through the registered _semantic_dict_representer, which passes a list of pairs to represent_mapping, and PyYAML sorts only objects that have .items(). Caveat: it is not equivalent for arbitrary input. A set (YAML !!se\u2026",
+      "mutant": "pc_init.renderer.x_render_yaml__mutmut_16",
+      "mutmut_version": "3.10.0",
+      "source": "",
+      "status": "equivalent",
+      "summary": "Changes sort_keys=False to sort_keys=True in the yaml.dump call."
+    }
+  ],
+  "version": 2
+}
