@@ -111,3 +111,86 @@ def test_the_copy_is_removed_afterwards(project: Project) -> None:
     project.preflight()
 
     assert list(project.root.glob(".mutmut-preflight-*")) == []
+
+
+@pytest.mark.parametrize(
+    "option",
+    ["pytest_add_cli_args", "pytest_add_cli_args_clean_run"],
+)
+def test_the_tests_get_the_arguments_mutmut_passes(
+    option: str, project: Project
+) -> None:
+    project.write("tests/slow/test_slow.py", "def test_slow():\n    assert False\n")
+    project.write("tests/test_fast.py", "def test_fast():\n    pass\n")
+    ignore = '["--ignore=tests/slow"]'
+    settings = f'source_paths = ["pkg/"]\n{option} = {ignore}\n'
+    if option == "pytest_add_cli_args_clean_run":
+        settings += f"pytest_add_cli_args_stats_run = {ignore}\n"
+    project.configure(settings)
+
+    done = project.preflight()
+
+    assert done.returncode == 0, done.stdout
+
+
+def test_the_project_itself_cannot_be_imported(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project.write("helper.py", "")
+    project.write(
+        "tests/test_help.py", "import helper\n\n\ndef test_help():\n    pass\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(project.root))
+
+    done = project.preflight()
+
+    assert "No module named 'helper'" in done.stdout
+
+
+def test_a_linked_folder_in_a_source_path_is_not_copied(project: Project) -> None:
+    project.write("shared/mod.py", "")
+    (project.root / "pkg" / "linked").symlink_to(project.root / "shared")
+    project.write(
+        "tests/test_linked.py",
+        "import pkg.linked.mod\n\n\ndef test_linked():\n    pass\n",
+    )
+
+    done = project.preflight()
+
+    assert "No module named 'pkg.linked'" in done.stdout
+
+
+def test_a_file_mutmut_has_no_folder_for_is_refused(project: Project) -> None:
+    project.write("docs/spec.md", "a")
+    project.configure('source_paths = ["pkg/"]\nalso_copy = ["docs/spec.md"]\n')
+
+    done = project.preflight()
+
+    assert done.returncode == 1
+    assert "also_copy: mutmut cannot copy docs/spec.md" in done.stdout
+
+
+def test_settings_in_setup_cfg_are_read(project: Project) -> None:
+    project.write("pyproject.toml", "")
+    project.write(
+        "setup.cfg",
+        "[mutmut]\nsource_paths = pkg/\nalso_copy = data.txt\n"
+        "pytest_add_cli_args_test_selection = tests/\n",
+    )
+    project.write("tests/test_data.py", READS_DATA)
+
+    done = project.preflight()
+
+    assert done.returncode == 0, done.stdout
+
+
+def test_the_copy_ignores_itself_in_git(project: Project) -> None:
+    project.write(
+        "tests/test_ignored.py",
+        "from pathlib import Path\n\n\ndef test_ignored():\n"
+        "    assert Path('.gitignore').read_text() == '*\\n'\n",
+    )
+
+    done = project.preflight()
+
+    assert done.returncode == 0, done.stdout

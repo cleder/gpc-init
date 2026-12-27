@@ -418,7 +418,8 @@ Step 4 — Repeated sessions. mutmut runs the selected tests twice in one proces
   Report the exit code as repeat_session_exit_code and, if it is not 0, the last 40 lines of output as repeat_session_output.
 
 Step 5 — Random order. If pytest-randomly or pytest-random-order is installed, run
-  "<pytest_bin> <selection> -q" once with random ordering enabled in a fresh process and report
+  "<pytest_bin> <selection> -q", followed by the pytest_add_cli_args of [tool.mutmut] if there
+  are any, once with random ordering enabled in a fresh process and report
   random_order as "passed" or "failed". If neither plugin is installed, report "unavailable".
 
 Do not fix anything and do not retry a failure: report exactly what happened.`,
