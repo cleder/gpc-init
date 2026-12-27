@@ -80,7 +80,7 @@ def test_budgets_default_when_the_workflow_table_is_absent(state: Any) -> None:
     (state.root / "pyproject.toml").write_text("[tool.mutmut]\n", encoding="utf-8")
     ctx = state.ctx()
     assert ctx.settings.max_attempts == 2
-    assert ctx.settings.max_mutants_per_pass is None
+    assert ctx.settings.max_mutants_per_pass == 50
 
 
 def test_budgets_are_read_from_the_workflow_table(pyproject: str, state: Any) -> None:

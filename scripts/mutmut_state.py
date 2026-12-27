@@ -6,9 +6,14 @@ The workflow's agents propose tests and verdicts; this script decides what count
 as an attempt, which mutants are parked, which stay known and which reopen. It is
 plain deterministic code with a small JSON-in/JSON-out command line::
 
-    mutmut_state.py triage  < request   split the unkilled mutants
-    mutmut_state.py record  < request   count attempts, park, persist, summarise
-    mutmut_state.py migrate < request   one-off: .mutmut-equivalents.json -> v2
+    mutmut_state.py snapshot < request   read ``mutmut results`` into a file
+    mutmut_state.py triage   < request   split the unkilled mutants
+    mutmut_state.py record   < request   count attempts, park, persist, summarise
+    mutmut_state.py migrate  < request   one-off: .mutmut-equivalents.json -> v2
+
+A project can have thousands of mutants, more than an agent can copy. So the
+helper reads mutmut's results itself and keeps the full lists in ``.mutmut-run/``;
+a response carries counts and only the names of this pass's batch.
 
 A request is a line ``#fnv1a32 <n>`` followed by one line of JSON. ``n`` is the
 checksum of that JSON text, so a request an agent retyped differently is refused
@@ -29,8 +34,11 @@ import ast
 import hashlib
 import json
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -41,6 +49,13 @@ STATE_DIR = ".mutmut-analysis"
 V1_FILE = ".mutmut-equivalents.json"
 STATE_VERSION = 2
 DEFAULT_MAX_ATTEMPTS = 2
+# Bounds the batch of names an agent has to copy.
+DEFAULT_MAX_MUTANTS = 50
+MAX_NEW_GAPS = 20
+# Snapshots of one pass; not state, so it ignores itself in git.
+RUN_DIR = ".mutmut-run"
+SNAPSHOTS = ("start", "targeted", "fresh")
+RESULT_LINE = re.compile(r"^\s+(\S+__mutmut_\d+): (.+?)\s*$")
 GAP_STATUSES = ("survived", "no tests")
 # Settings that choose which tests run, not which mutants exist.
 TEST_SELECTION_KEYS = frozenset(
@@ -162,7 +177,7 @@ class Settings:
     """The workflow's budgets."""
 
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
-    max_mutants_per_pass: int | None = None
+    max_mutants_per_pass: int = DEFAULT_MAX_MUTANTS
 
 
 @dataclass(frozen=True)
@@ -200,7 +215,8 @@ def load_context(root: Path, *, mutmut_version: str, today: str) -> Context:
     settings = Settings(
         max_attempts=_positive(workflow, "max_attempts_per_mutant")
         or DEFAULT_MAX_ATTEMPTS,
-        max_mutants_per_pass=_positive(workflow, "max_mutants_per_pass"),
+        max_mutants_per_pass=_positive(workflow, "max_mutants_per_pass")
+        or DEFAULT_MAX_MUTANTS,
     )
     return Context(
         root=root,
@@ -384,8 +400,7 @@ def _triage(store: Store, gaps: Iterable[str]) -> Triage:
             candidates.append(name)
         else:
             getattr(result, record.status).append(name)
-    limit = store.ctx.settings.max_mutants_per_pass
-    cut = len(candidates) if limit is None else limit
+    cut = store.ctx.settings.max_mutants_per_pass
     result.to_analyze = candidates[:cut]
     result.deferred = candidates[cut:]
     return result
@@ -727,6 +742,127 @@ def migrate_v1(ctx: Context) -> tuple[int, int]:
     return (migrated, dropped)
 
 
+# ─── snapshots of mutmut's results ────────────────────────────────────────────
+
+
+def _snapshot_path(root: Path, label: str) -> Path:
+    return root / RUN_DIR / f"{label}.json"
+
+
+def take_snapshot(root: Path, label: str, mutmut: str) -> dict[str, str]:
+    """
+    Store the status of every mutant, as ``mutmut results`` reports it now.
+
+    The ``start`` snapshot begins a pass, so it removes the previous pass's files.
+    """
+    _require(label in SNAPSHOTS, f"field label must be one of {', '.join(SNAPSHOTS)}")
+    done = subprocess.run(  # noqa: S603
+        [mutmut, "results", "--all", "true"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _require(
+        done.returncode == 0,
+        f"mutmut results exited with {done.returncode}: {done.stderr.strip()[-300:]}",
+    )
+    matches = (RESULT_LINE.match(line) for line in done.stdout.splitlines())
+    statuses = {m[1]: m[2] for m in matches if m}
+    if label == "start":
+        shutil.rmtree(root / RUN_DIR, ignore_errors=True)
+    path = _snapshot_path(root, label)
+    path.parent.mkdir(exist_ok=True)
+    (path.parent / ".gitignore").write_text("*\n", encoding="utf-8")
+    path.write_text(json.dumps(statuses), encoding="utf-8")
+    return statuses
+
+
+def load_snapshot(root: Path, label: str) -> dict[str, str]:
+    """Return a stored snapshot, or refuse if this pass did not take it."""
+    path = _snapshot_path(root, label)
+    _require(path.is_file(), f"there is no {label} snapshot; run snapshot first")
+    return cast("dict[str, str]", json.loads(path.read_text(encoding="utf-8")))
+
+
+def _gaps(statuses: Mapping[str, str]) -> list[str]:
+    return [name for name, status in statuses.items() if status in GAP_STATUSES]
+
+
+def _snapshot_reply(statuses: Mapping[str, str]) -> dict[str, Any]:
+    return {
+        "total": len(statuses),
+        "gaps": len(_gaps(statuses)),
+        "counts": dict(Counter(statuses.values())),
+    }
+
+
+def _triage_reply(ctx: Context) -> dict[str, Any]:
+    start = load_snapshot(ctx.root, "start")
+    split = triage(ctx, _gaps(start))
+    no_tests = [n for n in split.to_analyze if start[n] == "no tests"]
+    return {
+        "gaps": len(_gaps(start)),
+        "to_analyze": _listed(split.to_analyze),
+        "no_tests": _listed(no_tests),
+        "counts": {name: len(getattr(split, name)) for name in LISTS},
+    }
+
+
+def _contradictions(
+    written: list[str],
+    targeted: Mapping[str, str],
+    fresh: Mapping[str, str],
+) -> list[dict[str, str]]:
+    """Return the mutants the targeted run killed and the fresh run did not."""
+    return [
+        {"name": n, "targeted": "killed", "fresh": fresh.get(n, "missing")}
+        for n in written
+        if targeted.get(n) == "killed" and fresh.get(n) != "killed"
+    ]
+
+
+# Lists that grow with the project; a response keeps only this pass's mutants.
+BATCH_ROWS = ("equivalent", "parked", "suspected_bugs", "test_design", "other")
+BATCH_NAMES = ("killed", "still_surviving")
+
+
+def _brief(summary: dict[str, Any], batch: set[str]) -> dict[str, Any]:
+    """Count every list and keep the entries an agent can copy."""
+    brief = dict(summary)
+    brief["counts"] = {key: len(value) for key, value in summary.items()}
+    for key in BATCH_NAMES:
+        brief[key] = [name for name in summary[key] if name in batch]
+    for key in BATCH_ROWS:
+        brief[key] = [row for row in summary[key] if row["mutant"] in batch]
+    del brief["deferred"]
+    brief["new_gaps"] = summary["new_gaps"][:MAX_NEW_GAPS]
+    return brief
+
+
+def _record_reply(ctx: Context, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Record the pass from the request and the snapshots, and write the summary."""
+    start = load_snapshot(ctx.root, "start")
+    gaps = _gaps(start)
+    status = {name: start[name] for name in gaps}
+    targeted: dict[str, str] = {}
+    fresh: dict[str, str] = {}
+    if _field(payload, "verified", bool):
+        fresh = load_snapshot(ctx.root, "fresh")
+        # A pass that wrote no test has no targeted run.
+        if _snapshot_path(ctx.root, "targeted").is_file():
+            targeted = load_snapshot(ctx.root, "targeted")
+        status = {n: fresh.get(n, "missing from the fresh run") for n in gaps}
+    run = _run_from(payload, gaps, status)
+    batch = set(triage(ctx, gaps).to_analyze)
+    summary = record(ctx, run)
+    summary["new_gaps"] = sorted(set(_gaps(fresh)) - set(gaps), key=mutant_sort_key)
+    summary["contradictions"] = _contradictions(run.written, targeted, fresh)
+    path = ctx.root / RUN_DIR / "summary.json"
+    path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return {"gaps": len(gaps), **_brief(summary, batch)}
+
+
 # ─── command line ─────────────────────────────────────────────────────────────
 
 
@@ -783,14 +919,6 @@ def _string_map(value: object, key: str) -> dict[str, str]:
     return cast("dict[str, str]", value)
 
 
-def _checked(payload: Mapping[str, Any], key: str) -> list[str]:
-    names = _strings(_field(payload, key, list), key)
-    if fnv1a32(names) != _field(payload, f"{key}_checksum", int):
-        msg = f"checksum mismatch for {key}: the relayed list differs from its source"
-        raise StateError(msg)
-    return names
-
-
 def _listed(names: list[str]) -> dict[str, Any]:
     return {"names": names, "checksum": fnv1a32(names)}
 
@@ -812,9 +940,13 @@ def _analysis_from(item: object) -> Analysis:
     return analysis
 
 
-def _run_from(payload: Mapping[str, Any]) -> Run:
+def _run_from(
+    payload: Mapping[str, Any],
+    gaps: list[str],
+    status: dict[str, str],
+) -> Run:
     return Run(
-        gaps=_checked(payload, "gaps"),
+        gaps=gaps,
         analyses=[_analysis_from(a) for a in _field(payload, "analyses", list)],
         written=_strings(_field(payload, "written", list), "written"),
         write_failures=_string_map(
@@ -827,7 +959,7 @@ def _run_from(payload: Mapping[str, Any]) -> Run:
         ),
         unanalyzed=_strings(_field(payload, "unanalyzed", list), "unanalyzed"),
         verify_ok=_field(payload, "verify_ok", bool),
-        status=_string_map(_field(payload, "status", dict), "status"),
+        status=status,
     )
 
 
@@ -841,11 +973,14 @@ def run_command(
     """Run one command on a decoded request and return the decoded response."""
     version = _field(payload, "mutmut_version", str)
     ctx = load_context(root, mutmut_version=version, today=today)
+    if command == "snapshot":
+        label = _field(payload, "label", str)
+        mutmut = _field(payload, "mutmut", str)
+        return _snapshot_reply(take_snapshot(root, label, mutmut))
     if command == "triage":
-        split = triage(ctx, _checked(payload, "gaps"))
-        return {name: _listed(getattr(split, name)) for name in LISTS}
+        return _triage_reply(ctx)
     if command == "record":
-        return record(ctx, _run_from(payload))
+        return _record_reply(ctx, payload)
     if command == "migrate":
         migrated, dropped = migrate_v1(ctx)
         return {"migrated": migrated, "dropped": dropped}
@@ -871,7 +1006,7 @@ def decode_request(text: str) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     """Read a JSON request on stdin, print the JSON response."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    parser.add_argument("command", choices=["triage", "record", "migrate"])
+    parser.add_argument("command", choices=["snapshot", "triage", "record", "migrate"])
     parser.add_argument("--root", type=Path, default=Path.cwd())
     args = parser.parse_args(argv)
     try:

@@ -3,8 +3,6 @@
 import json
 from typing import Any
 
-import pytest
-
 FN1 = "pkg.mod.x_fn__mutmut_1"
 FN2 = "pkg.mod.x_fn__mutmut_2"
 OTHER1 = "pkg.mod.x_other__mutmut_1"
@@ -51,41 +49,21 @@ def test_migrating_v1_keeps_matching_records_and_drops_stale_ones(state: Any) ->
 
 
 def test_the_cli_triage_prints_lists_with_checksums(state: Any) -> None:
-    gaps = [FN2, FN1]
-    out = state.ms.run_command(
-        "triage",
-        state.root,
-        {
-            "mutmut_version": "3.8.1",
-            "gaps": gaps,
-            "gaps_checksum": state.ms.fnv1a32(gaps),
-        },
-        today="2026-11-25",
-    )
+    state.snapshot("start", {FN2: "survived", FN1: "survived"})
+    out = state.command("triage")
     assert out["to_analyze"] == {
         "names": [FN1, FN2],
         "checksum": state.ms.fnv1a32([FN1, FN2]),
     }
-    assert out["parked"] == {"names": [], "checksum": state.ms.fnv1a32([])}
-
-
-def test_the_cli_refuses_a_gap_list_whose_checksum_does_not_match(state: Any) -> None:
-    with pytest.raises(state.ms.StateError, match="checksum"):
-        state.ms.run_command(
-            "triage",
-            state.root,
-            {"mutmut_version": "3.8.1", "gaps": [FN1], "gaps_checksum": 1},
-            today="2026-11-25",
-        )
+    assert out["counts"]["parked"] == 0
 
 
 def test_the_cli_record_round_trips_a_payload(state: Any) -> None:
-    gaps = [FN1]
-    payload: dict[str, Any] = {
-        "mutmut_version": "3.8.1",
-        "gaps": gaps,
-        "gaps_checksum": state.ms.fnv1a32(gaps),
-        "analyses": [
+    state.snapshot("start", {FN1: "survived"})
+    state.snapshot("fresh", {FN1: "killed"})
+    out = state.command(
+        "record",
+        analyses=[
             {
                 "mutant": FN1,
                 "outcome": "missing_test",
@@ -93,12 +71,11 @@ def test_the_cli_record_round_trips_a_payload(state: Any) -> None:
                 "test_name": "t",
             },
         ],
-        "written": [FN1],
-        "write_failures": {},
-        "config_problems": [],
-        "unanalyzed": [],
-        "verify_ok": True,
-        "status": {FN1: "killed"},
-    }
-    out = state.ms.run_command("record", state.root, payload, today="2026-11-25")
+        written=[FN1],
+        write_failures={},
+        config_problems=[],
+        unanalyzed=[],
+        verify_ok=True,
+        verified=True,
+    )
     assert out["killed"] == [FN1]
