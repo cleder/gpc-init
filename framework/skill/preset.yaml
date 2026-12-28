@@ -32,3 +32,12 @@ repos:
         description: >-
           Run slop-mop's scour-level quality gates — the comprehensive, PR-readiness
           validation suite. Skips with a warning if the repo is not onboarded.
+  - repo: https://github.com/Mine-FNL/skillmd-lint
+    rev: v1.5.0
+    hooks:
+      - id: skillmd-lint
+        category: experimental
+        description: >-
+          Lint and validate staged SKILL.md files against the open SKILL.md spec with
+          skillmd-lint's 34-rule engine and JSON Schema frontmatter validation, exiting
+          non-zero on errors.
