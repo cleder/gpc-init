@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Enhancements
+
+- Add `testwash` (experimental) to the `git` preset, by @Echolonius.
+
 ### Fixes
 
 - The `mutmut-kill-survivors` workflow no longer writes tests into files which pytest is told to ignore with `--ignore` or `--ignore-glob`; it reports them as configuration problems.

@@ -44,6 +44,14 @@ repos:
       - id: no-ai-marks-staged
         category: experimental
         description: "Reject AI attribution and hidden characters in staged changes."
+  - repo: https://github.com/Echolonius/testwash
+    rev: v0.24.0
+    hooks:
+      - id: testwash
+        name: testwash
+        category: experimental
+        stages: [pre-commit]
+        description: "Fast, zero-LLM, cross-language test-weakening gate on staged git changes (requires testwash on PATH)."
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
     rev: v1.33.1
     hooks:
