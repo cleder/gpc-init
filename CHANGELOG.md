@@ -6,7 +6,6 @@ All notable changes to this project will be documented in this file.
 
 ### Enhancements
 
-- Add `soloknuckle` (experimental) to the `js` preset, by @z99wE.
 - Add `testwash` (experimental) to the `git` preset, by @Echolonius.
 
 ### Fixes
