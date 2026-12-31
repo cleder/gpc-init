@@ -48,7 +48,7 @@ repos:
     hooks:
       - id: typos
   - repo: https://github.com/facebook/pyrefly-pre-commit
-    rev: 1.6.0.dev5
+    rev: 1.5.3
     hooks:
       - id: pyrefly-check
         additional_dependencies:
