@@ -1,0 +1,10 @@
+# Hook manifest from hermes-labs-ai/lintlang at 5bea0a6b6bdf3d51d8a20bc4d8b78c8e7706c888.
+---
+- id: lintlang
+  name: LintLang agent instruction review
+  description: Statically lint selected AI agent configs, tool definitions, and prompts.
+  entry: lintlang scan
+  language: python
+  files: '(^|/)\.windsurfrules\Z|(^|/)AGENTS\.override\.md\Z|(^|/)(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|(^|/)agent\.(yaml|yml|json)$|(^|/)(\.mcp\.json|mcp\.json)$|(^|/)\.github/copilot-instructions\.md$|(^|/)\.github/instructions/.*[^/]\.instructions\.md$|(^|/)[^/]+\.mdc$|^(?:[^/]+/)*\.kiro/steering/(?:[^/]+/)*[^/]+\.md\Z|^(?:[^/]+/)*\.claude/rules/(?:[^/]+/)*[^/]*\.md\Z|^(?:[^/]+/)*\.github/agents/(?:[^/.][^/]*/)*[^/.][^/]*\.md\Z'
+
+  verbose: true

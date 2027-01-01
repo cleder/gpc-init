@@ -11,7 +11,7 @@ from pc_init.catalog import Catalog
 from pc_init.generator import GenerationRequest, generate
 
 
-def test_skill_lintlang_selects_staged_kiro_and_legacy_windsurf(
+def test_skill_lintlang_selects_staged_instructions(
     tmp_path: Path, fixtures_dir: Path
 ) -> None:
     git = shutil.which("git")
@@ -39,9 +39,15 @@ def test_skill_lintlang_selects_staged_kiro_and_legacy_windsurf(
     config["repos"] = [{"repo": "local", "hooks": [manifest[0] | hook]}]
     config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-    kiro = ".kiro/steering/nested/formatting.md"
-    windsurf = "nested/.windsurfrules"
-    for name in (kiro, windsurf, "notes.csv", ".kiro/steering/unstaged.md"):
+    expected = {
+        ".kiro/steering/nested/formatting.md",
+        "nested/.windsurfrules",
+        "nested/AGENTS.override.md",
+        ".claude/rules/nested/formatting.md",
+        ".github/agents/reviewer.agent.md",
+    }
+    staged = sorted(expected | {"notes.csv", "docs/reviewer.agent.md"})
+    for name in (*staged, ".kiro/steering/unstaged.md", ".claude/rules/unstaged.md"):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("Keep headings short.\n", encoding="utf-8")
@@ -50,7 +56,7 @@ def test_skill_lintlang_selects_staged_kiro_and_legacy_windsurf(
         [git, "init", "--quiet", "--template="], cwd=tmp_path, check=True, timeout=30
     )
     subprocess.run(  # noqa: S603
-        [git, "add", "--force", "--", kiro, windsurf, "notes.csv"],
+        [git, "add", "--force", "--", *staged],
         cwd=tmp_path,
         check=True,
         timeout=30,
@@ -69,4 +75,4 @@ def test_skill_lintlang_selects_staged_kiro_and_legacy_windsurf(
         for line in run.stdout.splitlines()
         if line.startswith("  - ")
     }
-    assert selected == {kiro, windsurf}, run.stdout
+    assert selected == expected, run.stdout
