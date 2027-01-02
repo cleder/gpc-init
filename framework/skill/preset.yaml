@@ -32,3 +32,12 @@ repos:
         description: >-
           Run slop-mop's scour-level quality gates — the comprehensive, PR-readiness
           validation suite. Skips with a warning if the repo is not onboarded.
+  - repo: https://github.com/CaskeyCoding/prompt-cache-lint
+    rev: v0.1.1
+    hooks:
+      - id: prompt-cache-lint
+        category: experimental
+        files: ^prompts/.*\.(md|txt|json)$
+        description: >-
+          Check static prompt prefixes and tool schemas for prompt-cache
+          invalidation hazards (CA-1..CA-4).

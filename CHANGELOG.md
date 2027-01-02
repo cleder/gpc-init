@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Enhancements
 
 - Add `testwash` (experimental) to the `git` preset, by @Echolonius.
+- Add `prompt-cache-lint` (experimental) to the `skill` preset, by @CaskeyCoding.
 
 ### Fixes
 
