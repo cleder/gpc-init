@@ -39,5 +39,5 @@ repos:
         category: experimental
         files: ^prompts/.*\.(md|txt|json)$
         description: >-
-          Flag timestamps, UUIDs and other changing values in the static part of
-          LLM prompt files, and unsorted tools or keys in tool-schema arrays.
+          Check static prompt prefixes and tool schemas for prompt-cache
+          invalidation hazards (CA-1..CA-4).
