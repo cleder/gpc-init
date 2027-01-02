@@ -2769,6 +2769,20 @@ class TestProfileFlag:
         hooks = {h["id"]: h for repo in config["repos"] for h in repo["hooks"]}
         assert hooks["seeitfail-check"]["stages"] == ["manual"]
 
+    def test_experimental_profile_adds_sarj_standards_on_manual_stage(
+        self, tmp_path: Path
+    ) -> None:
+        """It rewrites files and needs Git 2.45, so it must not run on commit."""
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            result = runner.invoke(app, ["--lang", "py", *extra, "--output", str(path)])
+            assert result.exit_code == 0, result.output
+        assert "sarj-standards" not in _hook_ids(default.read_text(encoding="utf-8"))
+        config = yaml.safe_load(opted_in.read_text(encoding="utf-8"))
+        hooks = {h["id"]: h for repo in config["repos"] for h in repo["hooks"]}
+        assert hooks["sarj-standards"]["stages"] == ["manual"]
+
     def test_experimental_profile_adds_zorilla_for_test_files_only(
         self, tmp_path: Path
     ) -> None:
