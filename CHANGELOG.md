@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Enhancements
 
 - Add `testwash` (experimental) to the `git` preset, by @Echolonius.
+- Add `sarj-standards` (experimental, `manual` stage) to the `common` preset, by @sarj-ai.
 
 ### Fixes
 
@@ -32,7 +33,6 @@ All notable changes to this project will be documented in this file.
 - Add `check-gha-pinning` (experimental) to the `yaml` preset, by @lalten.
 - Add `sfdb-lint` (experimental) to the `sql` preset, by @Zu67.
 - Add `sqlclean-check` (experimental) to the `sql` preset, by @sqlstack-io.
-- Add `sarj-standards` (experimental, `manual` stage) to the `common` preset, by @sarj-ai.
 - Add `seeitfail-check` (experimental, `manual` stage) to the `common` preset, by @Marshal-GG.
 - Add `docdrift` (experimental) to the `py` preset, by @ArvtekEarn.
 - Add `docrot` (experimental) to the `md` preset, by @dager23.
