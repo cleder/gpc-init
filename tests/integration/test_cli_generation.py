@@ -1,6 +1,7 @@
 """Integration tests for pc-init CLI generation."""
 
 import importlib.metadata
+import re
 import shlex
 import shutil
 import tomllib
@@ -2781,6 +2782,24 @@ class TestProfileFlag:
         config = yaml.safe_load(opted_in.read_text(encoding="utf-8"))
         hooks = {h["id"]: h for repo in config["repos"] for h in repo["hooks"]}
         assert hooks["sarj-standards"]["stages"] == ["manual"]
+
+    def test_experimental_profile_adds_zorilla_for_test_files_only(
+        self, tmp_path: Path
+    ) -> None:
+        """Zorilla lints every file it is given, so it must only get test files."""
+        default = tmp_path / "default.yaml"
+        opted_in = tmp_path / "experimental.yaml"
+        for path, extra in ((default, ()), (opted_in, ["--profile", "experimental"])):
+            result = runner.invoke(app, ["--lang", "py", *extra, "--output", str(path)])
+            assert result.exit_code == 0, result.output
+        assert "zorilla" not in _hook_ids(default.read_text(encoding="utf-8"))
+        config = yaml.safe_load(opted_in.read_text(encoding="utf-8"))
+        hooks = {h["id"]: h for repo in config["repos"] for h in repo["hooks"]}
+        files = re.compile(hooks["zorilla"]["files"])
+        for test_file in ("test_a.py", "tests/unit/test_a.py", "pkg/a_test.py"):
+            assert files.search(test_file)
+        for other_file in ("app.py", "pkg/latest_a.py", "contest.py"):
+            assert not files.search(other_file)
 
     def test_experimental_profile_adds_experimental_hooks(self, tmp_path: Path) -> None:
         """--profile experimental opts in to hooks that are absent by default."""
