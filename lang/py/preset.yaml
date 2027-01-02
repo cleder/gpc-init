@@ -231,3 +231,12 @@ repos:
       - id: biston
         description: "Detect structural code clones involving the files changed in a commit"
         category: experimental
+  - repo: https://github.com/mojzis/zorilla
+    rev: v0.2.14
+    hooks:
+      - id: zorilla
+        files: (^|/)(test_[^/]*|[^/]*_test)\.py$
+        description: >-
+          Lint pytest tests for test smells. The first install compiles from
+          source and downloads a Rust toolchain if none is found.
+        category: experimental
