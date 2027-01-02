@@ -98,6 +98,15 @@ repos:
         description: "Check that every mutation is up to date with the code."
         stages: [manual]  # needs spec files in a seeitfail/ folder
         category: experimental
+  - repo: https://github.com/sarj-ai/code-standards
+    rev: standards-v9.1091.0
+    hooks:
+      - id: sarj-standards
+        description: >-
+          Sarj's complete quality gate for the whole repository. It fixes files,
+          runs repository code as trusted, and needs Python 3.14 and Git 2.45.
+        stages: [manual]
+        category: experimental
   - repo: https://github.com/thoughtworks/talisman
     rev: v1.37.0
     hooks:
