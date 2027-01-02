@@ -32,3 +32,12 @@ repos:
         description: >-
           Run slop-mop's scour-level quality gates — the comprehensive, PR-readiness
           validation suite. Skips with a warning if the repo is not onboarded.
+  - repo: https://github.com/CaskeyCoding/prompt-cache-lint
+    rev: v0.1.1
+    hooks:
+      - id: prompt-cache-lint
+        category: experimental
+        files: ^prompts/.*\.(md|txt|json)$
+        description: >-
+          Flag timestamps, UUIDs and other changing values in the static part of
+          LLM prompt files, and unsorted tools or keys in tool-schema arrays.
